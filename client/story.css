@@ -57,7 +57,7 @@ mark {
   height: 100svh;
   overflow: hidden;
   z-index: 0;
-  background: url(art/river.png) 72% center/cover;
+  background: url(art/river.webp) 72% center/cover;
   pointer-events: none;
 }
 canvas,

@@ -43,7 +43,7 @@ function render(time) {
   if (previous !== nearest) {
     stage.dataset.scene = nearest;
     number.textContent = '0' + (nearest + 1);
-    if (!scene || canvas.hidden) stage.style.backgroundImage = 'url(art/' + stills[nearest] + '.png)';
+    if (!scene || canvas.hidden) stage.style.backgroundImage = 'url(art/' + stills[nearest] + '.webp)';
     previous = nearest;
     changed = true;
   }

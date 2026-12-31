@@ -1,5 +1,6 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { build } from 'esbuild';
+rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist', { recursive: true });
 for (const entry of ['signal', 'room']) {
   await build({
@@ -23,7 +24,8 @@ for (const file of [
   'story.css',
   'art',
 ])
-  cpSync(file, 'dist/' + file, { recursive: true });
+  // The PNG files are the full-size originals. The website uses the WebP copies.
+  cpSync(file, 'dist/' + file, { recursive: true, filter: (path) => !path.endsWith('.png') });
 cpSync('vendor/lettra/LICENSE', 'dist/lettra-license.txt');
 let html = readFileSync('index.html', 'utf8');
 if (process.env.SITE_URL) {

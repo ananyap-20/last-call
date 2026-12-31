@@ -34,6 +34,24 @@ const names = {
 };
 const icons = { intake: House, resident: House, coordinator: Headphones, team: LifeBuoy };
 const roles = ['Resident', 'Coordinator', 'Responder'];
+// Kept per browser tab: a refresh returns to the same room, a new tab opens a new one.
+const saved = {
+  read() {
+    try {
+      return JSON.parse(sessionStorage.getItem('last-call-room'));
+    } catch {
+      return null;
+    }
+  },
+  write(value) {
+    try {
+      if (value) sessionStorage.setItem('last-call-room', JSON.stringify(value));
+      else sessionStorage.removeItem('last-call-room');
+    } catch {
+      // Storage can be blocked. The room still works until the page is closed.
+    }
+  },
+};
 const steps = [
   [0, 'Ask for help', 'Choose Use example, then send the request from Flat 204.'],
   [1, 'Check the request', 'Confirm Flat 204 and East gate. Open Cases and assign Family 204 to Team A.'],
@@ -103,7 +121,7 @@ function Share({ token, close }) {
     </dialog>
   );
 }
-function Panel({ token, role, onResident, controls, hidden, onNotice }) {
+function Panel({ token, role, onResident, controls, hidden, onNotice, onExpired }) {
   const [data, set] = useState(preview ? samples[role] : null),
     [syncError, stale] = useState(''),
     [error, fail] = useState(''),
@@ -130,6 +148,7 @@ function Panel({ token, role, onResident, controls, hidden, onNotice }) {
         if (e.status === 401) {
           set(null);
           stale('Private link expired. Open a new room from Home.');
+          onExpired?.();
           return;
         }
         stale('Connection lost. Details may be outdated. Reconnecting…');
@@ -153,6 +172,8 @@ function Panel({ token, role, onResident, controls, hidden, onNotice }) {
       return await request(token, path, body, method);
     } catch (e) {
       fail(e.status ? e.message : 'No confirmation. Check your connection and retry.');
+      // null: the server refused it, so sending the same thing again will not help.
+      if (e.status && e.status !== 429 && (e.status < 500 || e.status === 503)) return null;
     } finally {
       lock(false);
       refresh((n) => n + 1);
@@ -208,15 +229,19 @@ function Panel({ token, role, onResident, controls, hidden, onNotice }) {
     </section>
   );
 }
-function Workspace({ room }) {
+function Workspace({ room, savedFamily }) {
   const tokens = room.tokens;
   const [notice, onNotice] = useState(intake.notice);
-  const [family, track] = useState(null),
+  const [family, setFamily] = useState(savedFamily || null),
     [index, crew] = useState(0),
     [tab, set] = useState(0),
     [step, go] = useState(null),
     [reset, key] = useState(0),
     [error, fail] = useState('');
+  function track(token) {
+    setFamily(token);
+    if (!preview) saved.write({ room, family: token });
+  }
   function guide(n) {
     go(n);
     if (n != null) set(steps[n][0]);
@@ -295,6 +320,11 @@ function Workspace({ room }) {
           token={family || tokens.intake}
           onResident={track}
           onNotice={onNotice}
+          onExpired={() => {
+            // If the whole room has expired, do not save it again.
+            if (saved.read()) track(null);
+            else setFamily(null);
+          }}
           hidden={tab !== 0}
           controls={
             preview ? (
@@ -316,7 +346,13 @@ function Workspace({ room }) {
             )
           }
         />
-        <Panel role="coordinator" token={tokens.coordinator} onNotice={onNotice} hidden={tab !== 1} />
+        <Panel
+          role="coordinator"
+          token={tokens.coordinator}
+          onNotice={onNotice}
+          onExpired={() => saved.write(null)}
+          hidden={tab !== 1}
+        />
         <Panel
           key={index}
           role="team"
@@ -333,7 +369,8 @@ function Workspace({ room }) {
 }
 function App() {
   const [token, enter] = useState(preview ? '' : location.hash.slice(1)),
-    [room, set] = useState(preview ? sampleRoom : null),
+    [restored] = useState(preview || token ? null : saved.read()),
+    [room, set] = useState(preview ? sampleRoom : restored?.room || null),
     [error, fail] = useState('');
   useEffect(() => {
     const reload = () => location.reload();
@@ -343,8 +380,13 @@ function App() {
   useEffect(() => {
     if (preview || token || room) return;
     request(null, 'rooms')
-      .then(set)
-      .catch(() => fail('Could not open a demo room. Check the Last Call server and reload.'));
+      .then((created) => {
+        saved.write({ room: created });
+        set(created);
+      })
+      .catch((e) =>
+        fail(e.status ? e.message : 'Could not open a demo room. Check the Last Call server and reload.'),
+      );
   }, [token, room]);
   return (
     <MotionConfig reducedMotion="user">
@@ -366,7 +408,7 @@ function App() {
           />
         </div>
       ) : room ? (
-        <Workspace room={room} />
+        <Workspace room={room} savedFamily={restored?.family} />
       ) : (
         <p>{error || 'Creating your private room…'}</p>
       )}

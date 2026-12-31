@@ -13,7 +13,9 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"server/src/**\" \"server/test/**/*.test.ts\"",
     "smoke:ai": "node server/scripts/smoke-ai.ts",
     "eval:ai": "node server/scripts/eval-ai.ts",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "build:client": "npm ci --prefix client && npm run build --prefix client",
+    "test:e2e": "npm run build:client && node client/e2e.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",

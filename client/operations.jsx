@@ -46,7 +46,9 @@ function Review({ data, token, r, send }) {
   const [manual, mark] = useState(null);
   const p = r.proposal || {},
     f = r.form || {};
-  const [gate, setGate] = useState(p.kind === 'access_report' || (!r.caseId && r.sourceRole === 'team'));
+  // Follows the AI suggestion, which arrives later, until the coordinator chooses or edits.
+  const [choice, setGate] = useState(null);
+  const gate = choice ?? (p.kind === 'access_report' || (!r.caseId && r.sourceRole === 'team'));
   const [id, choose] = useState(r.caseId || '');
   const c = data.cases.find((c) => c.id === id);
   const [base, update] = useState(c?.currentVersion);
@@ -78,7 +80,14 @@ function Review({ data, token, r, send }) {
         </p>
       ))}
       {manual === false && r.proposal && (
-        <button onClick={() => mark(null)}>Replace edits with AI suggestion</button>
+        <button
+          onClick={() => {
+            mark(null);
+            setGate(null);
+          }}
+        >
+          Replace edits with AI suggestion
+        </button>
       )}
       <p>
         {r.aiMessage || 'AI · ' + pretty(r.aiStatus)} {p.uncertain && 'Please verify uncertain details.'}
@@ -108,7 +117,10 @@ function Review({ data, token, r, send }) {
       )}
       <Tabs items={['Family', 'Entrance']} value={Number(gate)} onChange={(v) => setGate(!!v)} />
       <form
-        onChange={() => mark(manual ?? Boolean(r.proposal))}
+        onChange={() => {
+          mark(manual ?? Boolean(r.proposal));
+          setGate(gate);
+        }}
         key={String(manual ?? Boolean(r.proposal))}
         onSubmit={submit}
       >
@@ -252,7 +264,7 @@ function Household({ data, c, send }) {
         <summary>Location history</summary>
         {c.versions.map((v) => (
           <p key={v.version}>
-            v{v.version} · {time(v.confirmedAt)} · {v.place} · {v.condition}
+            {['v' + v.version, time(v.confirmedAt), v.place, v.condition].filter(Boolean).join(' · ')}
           </p>
         ))}
       </details>
@@ -382,7 +394,7 @@ function Assignment({ a, data, send }) {
         {c.complex} · {c.entrance || 'Entrance unknown'}
       </p>
       <p>
-        {pretty(c.need)} · {c.condition}
+        {[pretty(c.need), c.condition].filter(Boolean).join(' · ')}
       </p>
       {c.unreachable && <p>Family unreachable</p>}
       {c.needsMoreHelp && <p>Extra help requested</p>}

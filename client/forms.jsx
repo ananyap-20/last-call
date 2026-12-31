@@ -98,6 +98,7 @@ export function Compose({ data, send, after, assignmentId, caseId }) {
     const packet = pending || newReport(fields, audio);
     hold(packet);
     const result = await send('reports', packet);
+    if (result === null) return hold(null);
     if (!result) {
       fail('No confirmation received. Retry this report or edit it as a new one.');
       return;
@@ -184,7 +185,7 @@ export function Resident({ data, send }) {
         <h3>{c.confirmed?.place || 'Request received'}</h3>
         {c.confirmed && (
           <p>
-            {c.confirmed.condition} · Confirmed {time(c.confirmed.confirmedAt)}
+            {c.confirmed.condition && c.confirmed.condition + ' · '}Confirmed {time(c.confirmed.confirmedAt)}
           </p>
         )}
         <ol>

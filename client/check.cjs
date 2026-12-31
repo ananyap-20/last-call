@@ -4,6 +4,7 @@ const path = require('node:path');
 const load = (name) => require('../docs/samples/' + name + '.json');
 (async () => {
   const browser = await chromium.launch({
+    executablePath: process.env.BROWSER_PATH,
     channel: process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined),
     headless: true,
   });
@@ -66,7 +67,8 @@ const load = (name) => require('../docs/samples/' + name + '.json');
       assert(box.y > 60 && box.y + box.height < 695, id);
     }
     await p.locator('.launch').click();
-    await p.getByText('Ask for help').waitFor();
+    // The same tab returns to the same room and family.
+    await p.getByText('Your request').waitFor();
     assert.deepEqual(errors, []);
     console.log('browser checks passed');
   } finally {

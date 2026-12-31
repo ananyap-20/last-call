@@ -25,7 +25,7 @@ body:before {
   z-index: -1;
   background:
     linear-gradient(125deg, #061e39d9, #082e49a6 48%, #06233877),
-    url(art/river.png) center/cover;
+    url(art/river.webp) center/cover;
 }
 main {
   max-width: 1570px;
@@ -194,20 +194,20 @@ section {
   background:
     linear-gradient(0deg, #061d38ed, transparent 80%),
     linear-gradient(115deg, #09284291, transparent),
-    url(art/river.png) center 66% / cover;
+    url(art/river.webp) center 66% / cover;
   text-shadow: 0 1px 6px #041b31;
 }
 .intake,
 .resident {
   background-image:
     linear-gradient(0deg, #061d38ef, transparent), linear-gradient(120deg, #0928428a, transparent),
-    url(art/roof.png);
+    url(art/roof.webp);
   background-position: center 41%;
 }
 .team {
   background-image:
     linear-gradient(0deg, #061d38ed, transparent), linear-gradient(120deg, #0928428a, transparent),
-    url(art/gate.png);
+    url(art/gate.webp);
   background-position: center 48%;
 }
 .banner button {
