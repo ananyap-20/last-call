@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Call test console</title>
+<style>
+  :root { color-scheme: light; --line: #cfd6d3; --ink: #17211d; --soft: #5b6863; --green: #0b6b50; --red: #b3261e; --amber: #8a5300; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: var(--ink); background: #eef2f0; }
+  header { padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; } h2 { font-size: 16px; margin: 0 0 8px; } h3 { font-size: 15px; margin: 0 0 4px; }
+  #notice { background: #fff4d6; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+  #message { padding: 6px 16px; min-height: 34px; color: var(--green); } #message.error { color: var(--red); }
+  main { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; gap: 12px; padding: 0 12px 24px; align-items: start; }
+  @media (max-width: 950px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  .card { border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; }
+  .card.alert { border-color: var(--red); border-width: 2px; }
+  .soft { color: var(--soft); font-size: 13px; } .bad { color: var(--red); font-weight: 600; } .warn { color: var(--amber); font-weight: 600; } .good { color: var(--green); font-weight: 600; }
+  label { display: block; font-size: 13px; color: var(--soft); margin: 6px 0; }
+  input, select, textarea { font: inherit; width: 100%; padding: 6px; border: 1px solid #9aa6a1; border-radius: 4px; background: #fff; color: var(--ink); }
+  textarea { min-height: 60px; }
+  button { font: inherit; padding: 6px 10px; border: 1px solid var(--green); border-radius: 4px; background: #fff; color: var(--green); cursor: pointer; margin: 4px 6px 2px 0; }
+  button.main { background: var(--green); color: #fff; } button.danger { border-color: var(--red); color: var(--red); }
+  :focus-visible { outline: 3px solid #4c8dff; outline-offset: 1px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+  summary { cursor: pointer; color: var(--green); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Last Call test console</h1>
+  <span id="info" class="soft"></span>
+  <button id="new-room">New room</button>
+  <button id="reset" class="danger">Reset this room</button>
+</header>
+<div id="notice">Demo. Do not enter real personal details. In a real emergency, call 112.</div>
+<div id="message" role="status"></div>
+<main>
+  <section id="resident" aria-label="Resident"></section>
+  <section id="coordinator" aria-label="Coordinator"></section>
+  <section id="team" aria-label="Teams"></section>
+</main>
+<script>
+'use strict';
+// Every value on this page comes from the real API. User text is only ever set as text, never as HTML.
+const POLL_MS = 1000;
+const STORE = 'last-call-dev';
+const NEEDS = ['evacuation', 'medical', 'food', 'water', 'shelter', 'other'];
+const MODES = ['van', 'foot', 'boat', 'unknown'];
+const SAMPLE_RATE = 16000;
+const MAX_SECONDS = 25;
+
+let store = JSON.parse(localStorage.getItem(STORE) || 'null');
+let views = {};          // key -> last sync reply
+const etags = {};        // key -> ETag
+const drafts = {};       // field key -> what the person typed, so polling never loses it
+const recordings = {};   // form key -> WAV blob
+const retries = {};      // form key -> { signature, eventId }
+let pointerDown = false;
+let renderWaiting = false;
+
+// ---------- small helpers
+function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key === 'class') node.className = value;
+    else if (key.startsWith('data-') || key.startsWith('aria-')) node.setAttribute(key, value);
+    else node[key] = value;
+  }
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+const save = () => localStorage.setItem(STORE, JSON.stringify(store));
+const time = (iso) => (iso ? new Date(iso).toLocaleTimeString() : 'time unknown');
+const say = (text, error = false) => {
+  const box = document.getElementById('message');
+  box.textContent = text;
+  box.className = error ? 'error' : '';
+};
+
+async function call(token, method, path, body) {
+  const isForm = body instanceof FormData;
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: isForm ? body : body && JSON.stringify(body),
+  });
+  const reply = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(reply?.error ? `${reply.error.message} (${res.status} ${reply.error.code})` : `Error ${res.status}`);
+  return reply;
+}
+/** Runs an action from a button, shows the result and syncs at once. */
+const act = (label, fn) => async () => {
+  try {
+    const done = await fn();
+    say(typeof done === 'string' ? done : `${label}: done`);
+  } catch (error) {
+    say(`${label}: ${error.message}`, true);
+  }
+  await poll();
+};
+const button = (label, fn, cls = '') => h('button', { type: 'button', class: cls, onclick: act(label, fn) }, label);
+
+function field(label, key, start = '', props = {}) {
+  const { options, tag = 'input', ...rest } = props;
+  const value = drafts[key] ?? start ?? '';
+  const remember = (event) => { drafts[key] = event.target.value; };
+  const input = options
+    ? h('select', { 'data-key': key, onchange: remember }, options.map(([v, text]) =>
+        h('option', { value: v, selected: v === value }, text)))
+    : h(tag, { 'data-key': key, value, oninput: remember, ...rest });
+  return h('label', {}, label, input);
+}
+const read = (key, start = '') => (drafts[key] ?? start ?? '');
+const orUndefined = (value) => (value === '' ? undefined : value);
+const clear = (prefix) => Object.keys(drafts).filter((k) => k.startsWith(prefix)).forEach((k) => delete drafts[k]);
+const needOptions = [['', 'not said'], ...NEEDS.map((n) => [n, n])];
+
+// ---------- voice: record, turn into 16 kHz mono WAV, attach to the next report
+function toWav(samples) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, SAMPLE_RATE, true); view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true));
+  return new Blob([view], { type: 'audio/wav' });
+}
+let recorder = null;
+async function toggleRecording(form) {
+  if (recorder) { recorder.stop(); return 'Recording stopped'; }
+  if (!navigator.mediaDevices) throw new Error('The microphone needs HTTPS or localhost');
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (event) => chunks.push(event.data);
+  const timer = setTimeout(() => recorder?.stop(), (MAX_SECONDS - 1) * 1000);
+  recorder.onstop = async () => {
+    clearTimeout(timer);
+    recorder = null;
+    stream.getTracks().forEach((track) => track.stop());
+    try {
+      const context = new OfflineAudioContext(1, SAMPLE_RATE, SAMPLE_RATE);
+      const audio = await context.decodeAudioData(await new Blob(chunks).arrayBuffer());
+      const mono = new OfflineAudioContext(1, Math.min(audio.length, SAMPLE_RATE * MAX_SECONDS), SAMPLE_RATE);
+      const source = mono.createBufferSource();
+      source.buffer = audio;
+      source.connect(mono.destination);
+      source.start();
+      recordings[form] = toWav((await mono.startRendering()).getChannelData(0));
+      say('Recording ready. Press send.');
+    } catch (error) {
+      say(`Recording failed: ${error.message}`, true);
+    }
+    render();
+  };
+  recorder.start();
+  render();
+  return `Recording, up to ${MAX_SECONDS - 1} seconds. Press again to stop.`;
+}
+
+const SEEN = [['now', 'just now'], ['', 'do not know'], ['60', '1 hour ago'], ['1440', 'yesterday']];
+/** Sends a message. The same message keeps its eventId until the server confirms it. */
+async function sendReport(token, form, extra = {}) {
+  const text = read(`${form}.text`).trim();
+  const seen = read(`${form}.seen`, 'now');
+  const audio = recordings[form];
+  const signature = JSON.stringify([text, seen, extra, audio?.size]);
+  if (retries[form]?.signature !== signature) {
+    const at = Date.now() - (seen === 'now' ? 0 : Number(seen)) * 60000;
+    retries[form] = {
+      signature,
+      fields: {
+        eventId: crypto.randomUUID ? crypto.randomUUID() : [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''),
+        text: orUndefined(text),
+        observedAt: seen === '' ? undefined : new Date(at).toISOString(),
+        clientSentAt: new Date().toISOString(),
+        ...extra,
+      },
+    };
+  }
+  const { fields } = retries[form];
+  let body = fields;
+  if (audio) {
+    body = new FormData();
+    Object.entries(fields).forEach(([k, v]) => v !== undefined && body.append(k, v));
+    body.append('audio', audio, 'recording.wav');
+  }
+  const reply = await call(token, 'POST', '/reports', body);
+  delete retries[form];
+  delete recordings[form];
+  clear(`${form}.`);
+  return reply;
+}
+const messageFields = (form, placeholder) => [
+  field('Message (Hindi, Marathi, English or Hinglish)', `${form}.text`, '', { tag: 'textarea', placeholder, maxLength: 2000 }),
+  field('Seen when?', `${form}.seen`, 'now', { options: SEEN }),
+  h('div', {},
+    button(recorder ? 'Stop recording' : 'Record voice', () => toggleRecording(form)),
+    h('input', { type: 'file', accept: '.wav,audio/wav', 'aria-label': 'WAV file', onchange: (e) => { recordings[form] = e.target.files[0]; render(); } }),
+    recordings[form] && h('span', { class: 'good' }, ` Recording attached (${Math.round(recordings[form].size / 1024)} KB)`)),
+];
+
+// ---------- resident
+function renderResident() {
+  const view = views.resident;
+  const complexes = views.intake?.complexes ?? [];
+  const entrances = complexes.flatMap((c) => c.entrances.map((e) => [e.id, `${c.name}: ${e.name}`]));
+  const families = store.residents ?? [];
+  return [
+    h('h2', {}, 'Resident'),
+    h('details', { open: families.length === 0 || store.formOpen, ontoggle: (e) => { store.formOpen = e.target.open; } },
+      h('summary', {}, 'Ask for help (new family)'),
+      field('Family name', 'new.label', '', { placeholder: 'Family D' }),
+      h('div', { class: 'two' },
+        field('Need', 'new.need', '', { options: needOptions }),
+        field('Entrance', 'new.ap', '', { options: [['', 'do not know'], ...entrances] })),
+      field('Place', 'new.place', '', { placeholder: 'Flat 204' }),
+      messageFields('new', 'Hum flat 204 mein hain, madad chahiye'),
+      button('Send request', async () => {
+        const label = read('new.label') || 'My family';
+        const reply = await sendReport(store.tokens.intake, 'new', {
+          label: orUndefined(read('new.label')), need: orUndefined(read('new.need')),
+          accessPointId: orUndefined(read('new.ap')), place: orUndefined(read('new.place')),
+        });
+        store.residents = [...families, { label, token: reply.residentToken }];
+        store.resident = store.residents.length - 1;
+        store.formOpen = false;
+        save();
+        return 'Request received by the server';
+      }, 'main')),
+    families.length > 1 && field('Status page of', 'resident.pick', String(store.resident), { options: families.map((f, i) => [String(i), f.label]) }),
+    view && h('div', { class: 'card' },
+      h('h3', {}, view.case.label),
+      h('div', {}, h('span', { class: 'good' }, 'Received'), ` ${time(view.case.receivedAt)}`),
+      h('div', { class: view.case.reviewed ? 'good' : 'soft' }, view.case.reviewed ? 'Reviewed' : 'Waiting for review'),
+      h('div', { class: view.case.teamAccepted ? 'good' : 'soft' }, view.case.teamAccepted ? `Accepted by ${view.case.teams.join(', ')}` : 'No team has accepted yet'),
+      h('div', {}, `Status: ${view.case.status}`),
+      view.case.confirmed && h('div', {}, `Confirmed: ${view.case.confirmed.place ?? 'place unknown'}${view.case.confirmed.condition ? `, ${view.case.confirmed.condition}` : ''}`),
+      view.messages.map((m) => h('blockquote', {}, m.text ?? 'Voice message', h('div', { class: 'soft' }, `${time(m.receivedAt)}, ${m.status}`)))),
+    view && h('div', { class: 'card' },
+      h('h3', {}, 'Send an update'),
+      messageFields('update', 'Ab terrace par hain, paani badh raha hai'),
+      button('Send update', async () => { await sendReport(families[store.resident].token, 'update'); return 'Update received by the server'; }, 'main')),
+  ];
+}
+
+// ---------- coordinator
+function reviewForm(r, view) {
+  const k = `review.${r.id}`;
+  const p = r.proposal ?? {};
+  const f = r.form ?? {};
+  const kase = view.cases.find((c) => c.id === (r.caseId ?? read(`${k}.case`)));
+  const isNew = !kase || kase.currentVersion === 0;
+  const kind = read(`${k}.kind`, p.kind === 'access_report' ? 'access' : 'family');
+  const points = view.accessPoints.map((a) => [a.id, `${a.complex}: ${a.name}`]);
+  const review = (body) => call(store.tokens.coordinator, 'POST', `/reports/${r.id}/review`, body);
+  const start = { place: p.place ?? f.place, condition: p.condition, need: p.need ?? f.need, ap: p.accessPointId ?? f.accessPointId, complex: p.complex ?? f.complex };
+  const get = (name, fallback = start[name]) => orUndefined(read(`${k}.${name}`, fallback));
+  const family = [
+    !r.caseId && field('Which family?', `${k}.case`, '', { options: [['', 'create a new family'], ...view.cases.map((c) => [c.id, `${c.label} (${c.status})`])] }),
+    isNew && field('Family name', `${k}.label`, f.label ?? (r.caseId ? kase.label : '')),
+    h('div', { class: 'two' },
+      field('Place', `${k}.place`, start.place), field('Condition', `${k}.condition`, start.condition),
+      field('Need', `${k}.need`, start.need, { options: needOptions }),
+      field('Entrance', `${k}.ap`, start.ap, { options: [['', isNew ? 'unknown' : 'keep current'], ...points] })),
+    isNew && !get('ap') && field('Complex, if known', `${k}.complex`, start.complex),
+    h('p', { class: 'soft' }, isNew ? 'Empty fields stay unknown.' : 'Empty fields keep the current value.'),
+    kase?.status === 'closed' && h('p', { class: 'warn' }, 'This family is closed. Confirming opens it again.'),
+    button('Confirm', () => review({
+      decision: 'confirm', kind: isNew ? 'new_request' : 'household_update', caseId: r.caseId ? undefined : kase?.id,
+      baseVersion: kase?.currentVersion, label: isNew ? get('label', f.label ?? (r.caseId ? kase.label : '')) : undefined,
+      place: get('place'), condition: get('condition'), need: get('need'), accessPointId: get('ap'),
+      complex: isNew && !get('ap') ? get('complex') : undefined, reopen: kase?.status === 'closed' ? true : undefined,
+    }), 'main'),
+  ];
+  const mode = p.transportMode ?? 'van';
+  const status = p.accessStatus === 'clear' ? 'clear' : 'blocked';
+  const access = [
+    h('div', { class: 'two' },
+      field('Entrance', `${k}.eap`, p.accessPointId, { options: [['', 'choose'], ...points] }),
+      field('Blocked for', `${k}.mode`, mode, { options: MODES.map((m) => [m, m]) }),
+      field('Report says', `${k}.status`, status, { options: [['blocked', 'blocked'], ['clear', 'clear']] })),
+    field('Text for every team there (no family details)', `${k}.text`, p.condition ?? ''),
+    r.relatedWarningId && h('p', { class: 'warn' }, 'A warning is already active here. Clearing it is a separate button under Warnings.'),
+    button('Confirm entrance report', () => review({
+      decision: 'confirm', kind: 'access_report', accessPointId: read(`${k}.eap`, p.accessPointId), transportMode: read(`${k}.mode`, mode),
+      accessStatus: read(`${k}.status`, status), description: read(`${k}.text`, p.condition ?? ''),
+    }), 'main'),
+  ];
+  return [
+    field('This report is about', `${k}.kind`, kind, { options: [['family', 'a family'], ['access', 'an entrance']] }),
+    kind === 'access' ? access : family,
+    button('Reject', () => review({ decision: 'reject' }), 'danger'),
+  ];
+}
+
+const FLAG_TEXT = { older_than_current: 'Older than what we already know', matches_earlier_place: 'The family already left this place', time_unknown: 'Not known when this was seen' };
+
+function reportCard(r, view) {
+  const from = r.teamId ? view.teams.find((t) => t.id === r.teamId)?.name : r.sourceRole;
+  const about = view.cases.find((c) => c.id === r.caseId)?.label;
+  const reading = r.aiStatus === 'pending' || r.aiStatus === 'processing';
+  return h('div', { class: 'card', 'data-report': r.id },
+    h('div', { class: 'soft' }, `From ${from}${about ? ` about ${about}` : ''}. Received ${time(r.receivedAt)}, seen ${time(r.observedAt)}`),
+    r.text && h('blockquote', {}, r.text),
+    r.hasAudio && button('Play recording', () => playAudio(r.id)),
+    r.transcript && h('blockquote', {}, `Transcript: ${r.transcript}`),
+    r.flags.map((flag) => h('div', { class: 'warn' }, FLAG_TEXT[flag])),
+    reading && h('div', { class: 'soft' }, 'AI is reading…'),
+    r.aiMessage && r.reviewStatus === 'pending' && h('div', { class: 'warn' }, r.aiMessage),
+    r.proposal && h('div', { class: 'soft' }, `AI suggests: ${r.proposal.kind}${r.proposal.uncertain ? ' (unsure)' : ''}${r.proposal.timePhrase ? `, time in message: "${r.proposal.timePhrase}"` : ''}. Based on: ${r.proposal.supportingPhrases.map((s) => `"${s}"`).join(', ') || 'nothing quoted'}`),
+    r.reviewStatus === 'pending' ? reviewForm(r, view) : h('div', { class: 'good' }, r.reviewStatus),
+    !reading && r.reviewStatus === 'pending' && button('Try AI again', () => call(store.tokens.coordinator, 'POST', `/reports/${r.id}/retry-ai`)));
+}
+async function playAudio(id) {
+  const res = await fetch(`/api/reports/${id}/audio`, { headers: { Authorization: `Bearer ${store.tokens.coordinator}` } });
+  if (!res.ok) throw new Error(`Error ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const audio = new Audio(url);
+  audio.onended = () => URL.revokeObjectURL(url);
+  await audio.play();
+}
+
+function caseCard(c, view) {
+  const token = store.tokens.coordinator;
+  const patch = (body) => call(token, 'PATCH', `/cases/${c.id}`, body);
+  const mine = view.assignments.filter((a) => a.caseId === c.id);
+  const teamName = (id) => view.teams.find((t) => t.id === id)?.name;
+  const now = c.versions.at(-1);
+  const points = view.accessPoints.map((a) => [a.id, `${a.complex}: ${a.name}`]);
+  const closed = c.status === 'closed';
+  return h('div', { class: 'card', 'data-case': c.label },
+    h('h3', {}, `${c.label}: ${c.status}`),
+    c.unreachable && h('div', { class: 'bad' }, 'Cannot be reached'), c.needsMoreHelp && h('div', { class: 'bad' }, 'Needs more help'),
+    c.entranceCheck && h('div', { class: 'bad' }, 'Entrance unknown, check manually'),
+    h('div', {}, `${c.need ?? 'need unknown'}, ${now?.place ?? 'place unknown'}${now?.condition ? `, ${now.condition}` : ''}`),
+    h('div', { class: 'soft' }, `Entrance: ${view.accessPoints.find((a) => a.id === c.accessPointId)?.name ?? 'unknown'}. Version ${c.currentVersion}`),
+    c.versions.length > 1 && h('details', {}, h('summary', {}, 'History'), c.versions.map((v) => h('div', { class: 'soft' }, `${v.version}: ${v.place ?? 'unknown'}, ${v.condition ?? 'no condition'}, seen ${time(v.observedAt)}`))),
+    mine.map((a) => h('div', {}, `${teamName(a.teamId)}: ${a.status}${a.outcome ? `, ${a.outcome}` : ''} `, h('span', { class: a.caseAckPending ? 'warn' : 'soft' }, a.caseAckPending ? 'has not seen the latest update' : `seen version ${a.caseVersionSeen}`))),
+    !closed && c.status !== 'new' && h('div', {}, view.teams.filter((t) => !mine.some((a) => a.teamId === t.id && ['assigned', 'accepted', 'on_site'].includes(a.status)))
+      .map((t) => button(`Assign ${t.name}`, () => call(token, 'POST', '/assignments', { caseId: c.id, teamId: t.id })))),
+    !closed && h('details', {}, h('summary', {}, 'Change'),
+      field('Entrance', `case.${c.id}.ap`, c.accessPointId, { options: [['', 'unknown'], ...points] }),
+      field('Need', `case.${c.id}.need`, c.need, { options: needOptions }),
+      button('Save', async () => { await patch({ accessPointId: read(`case.${c.id}.ap`, c.accessPointId) || null, need: read(`case.${c.id}.need`, c.need) || null, baseVersion: c.currentVersion }); clear(`case.${c.id}.`); }),
+      button(c.unreachable ? 'Reached again' : 'Cannot be reached', () => patch({ unreachable: !c.unreachable })),
+      button(c.needsMoreHelp ? 'No more help needed' : 'Needs more help', () => patch({ needsMoreHelp: !c.needsMoreHelp })),
+      button('Close', () => patch({ status: 'closed' }), 'danger')));
+}
+
+function warningCard(w, view) {
+  const patch = (status) => call(store.tokens.coordinator, 'PATCH', `/warnings/${w.id}`, { status, baseVersion: w.version });
+  return h('div', { class: 'card' }, h('div', {}, w.text), h('div', { class: 'soft' }, `${w.status}, version ${w.version}, ${time(w.updatedAt)}`),
+    w.recipients.map((r) => h('div', { class: r.acknowledged ? 'good' : 'warn' }, `${view.teams.find((t) => t.id === r.teamId)?.name}: ${r.acknowledged ? 'has seen this' : 'not seen yet'}`)),
+    w.status !== 'cleared' && [w.status === 'confirmed' && button('Needs recheck', () => patch('needs_recheck')), button('Clear warning', () => patch('cleared'))]);
+}
+
+function renderCoordinator() {
+  const view = views.coordinator;
+  if (!view) return [h('h2', {}, 'Coordinator')];
+  const token = store.tokens.coordinator;
+  const points = view.accessPoints.map((a) => [a.id, `${a.complex}: ${a.name}`]);
+  const waiting = view.reports.filter((r) => r.reviewStatus === 'pending');
+  const done = view.reports.filter((r) => r.reviewStatus !== 'pending');
+  return [
+    h('h2', {}, 'Coordinator'),
+    h('div', { class: 'soft' }, `AI text: ${view.ai.llm ? 'on' : 'off, fill manually'}. Voice to text: ${view.ai.speech ? 'on' : 'off'}. AI calls ${view.ai.callsUsed}/${view.ai.callsLimit}`),
+    h('h3', {}, `Waiting for review (${waiting.length})`), waiting.map((r) => reportCard(r, view)),
+    h('h3', {}, 'Families'), view.cases.map((c) => caseCard(c, view)),
+    h('h3', {}, 'Warnings'), view.warnings.length === 0 && h('p', { class: 'soft' }, 'No warnings.'), view.warnings.map((w) => warningCard(w, view)),
+    h('details', {}, h('summary', {}, 'Add a warning by hand'),
+      field('Entrance', 'warn.ap', points[0]?.[0], { options: points }), field('Blocked for', 'warn.mode', 'van', { options: MODES.map((m) => [m, m]) }),
+      field('What happened (no family details)', 'warn.text'),
+      button('Add warning', async () => { await call(token, 'POST', '/warnings', { accessPointId: read('warn.ap', points[0]?.[0]), transportMode: read('warn.mode', 'van'), description: read('warn.text') }); clear('warn.'); })),
+    h('details', {}, h('summary', {}, 'Add an entrance'),
+      field('Complex', 'ap.complex', points.length ? view.accessPoints[0].complex : ''), field('Entrance name', 'ap.name'), field('Other names, separated by commas', 'ap.aliases'),
+      button('Add entrance', async () => { await call(token, 'POST', '/access-points', { complex: read('ap.complex', view.accessPoints[0]?.complex), name: read('ap.name'), aliases: read('ap.aliases').split(',').map((s) => s.trim()).filter(Boolean) }); clear('ap.'); })),
+    h('details', {}, h('summary', {}, 'Write down a phone call'),
+      field('About', 'phone.case', '', { options: [['', 'not linked yet'], ...view.cases.map((c) => [c.id, c.label])] }),
+      messageFields('phone', 'What the caller said'),
+      button('Save call', () => sendReport(token, 'phone', { caseId: orUndefined(read('phone.case')) }).then(() => 'Call saved'))),
+    done.length > 0 && h('details', {}, h('summary', {}, `Reviewed reports (${done.length})`), done.map((r) => reportCard(r, view))),
+  ];
+}
+
+// ---------- teams
+const CHANGE_TEXT = { place: 'Place', condition: 'Condition', need: 'Need', entrance: 'Entrance' };
+function assignmentCard(a, token) {
+  const c = a.case;
+  const move = (body) => call(token, 'PATCH', `/assignments/${a.id}`, body);
+  const ack = (itemType, itemId, version) => call(token, 'POST', '/acks', { assignmentId: a.id, itemType, itemId, version });
+  const unread = c.needsAck || a.warnings.some((w) => w.needsAck);
+  return h('div', { class: `card${unread ? ' alert' : ''}` },
+    h('h3', {}, `${c.label}: ${a.status}`),
+    h('div', {}, `${c.need ?? 'need unknown'}, ${c.place ?? 'place unknown'}${c.condition ? `, ${c.condition}` : ''}`),
+    h('div', { class: 'soft' }, `${c.complex ?? 'Complex unknown'}, ${c.entrance ?? 'entrance unknown'}. Seen ${time(c.observedAt)}`),
+    c.unreachable && h('div', { class: 'bad' }, 'Cannot be reached'), c.needsMoreHelp && h('div', { class: 'bad' }, 'Needs more help'),
+    c.entranceCheck && h('div', { class: 'bad' }, 'Entrance unknown, check manually'),
+    c.needsAck && h('div', {}, h('div', { class: 'bad' }, 'Family update'),
+      c.changes.map((x) => h('div', {}, `${CHANGE_TEXT[x.field]}: ${x.from ?? 'unknown'} → ${x.to ?? 'unknown'}`)), c.changes.length === 0 && h('div', {}, 'Confirmed again, no difference'),
+      button('I have seen this update', () => ack('case', c.id, c.version), 'main')),
+    a.warnings.map((w) => h('div', {}, h('div', { class: w.needsAck ? 'bad' : 'warn' }, w.text), h('div', { class: 'soft' }, `${w.status === 'needs_recheck' ? 'Needs recheck. ' : ''}Seen ${time(w.observedAt)}`),
+      w.needsAck && button('I have seen this warning', () => ack('warning', w.id, w.version), 'main'))),
+    a.status === 'assigned' && [button('Accept', () => move({ status: 'accepted', caseVersion: c.version }), 'main')],
+    a.status === 'accepted' && button('On site', () => move({ status: 'on_site' })),
+    a.status !== 'on_site' && button('Decline', () => move({ status: 'declined' }), 'danger'),
+    a.status === 'on_site' && [field('What happened?', `done.${a.id}`), button('Finish', () => move({ status: 'done', outcome: orUndefined(read(`done.${a.id}`)) }))]);
+}
+function renderTeam() {
+  return [
+    h('h2', {}, 'Teams'),
+    store.tokens.teams.map((t) => {
+      const view = views[t.teamId];
+      const list = view?.assignments ?? [];
+      const unread = list.reduce((n, a) => n + (a.case.needsAck ? 1 : 0) + a.warnings.filter((w) => w.needsAck).length, 0);
+      return h('div', { 'data-team': t.name },
+        h('h3', {}, `${t.name} (${view?.team.capabilities.join(', ') ?? ''}) `, h('span', { class: unread ? 'bad' : 'soft' }, unread ? `${unread} new` : 'nothing new')),
+        list.length === 0 && h('p', { class: 'soft' }, 'No active assignment.'), list.map((a) => assignmentCard(a, t.token)));
+    }),
+    h('div', { class: 'card' }, h('h3', {}, 'Report from the field'),
+      field('From', 'crew.team', store.tokens.teams[0].teamId, { options: store.tokens.teams.map((t) => [t.teamId, t.name]) }),
+      messageFields('crew', 'East gate par ped gira hai, van nahi aa sakti'),
+      button('Send field report', async () => {
+        const id = read('crew.team', store.tokens.teams[0].teamId);
+        await sendReport(store.tokens.teams.find((t) => t.teamId === id).token, 'crew');
+        return 'Field report received by the server';
+      }, 'main')),
+  ];
+}
+
+// ---------- drawing and polling
+function render() {
+  if (!store) return;
+  // Do not swap buttons under a finger that is pressing one.
+  if (pointerDown) { renderWaiting = true; return; }
+  const active = document.activeElement?.dataset?.key;
+  const [from, to] = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : [];
+  const open = new Set([...document.querySelectorAll('section:not(#resident) details[open] > summary')].map((s) => s.closest('section').id + s.closest('[data-case]')?.dataset.case + s.textContent));
+  for (const [id, draw] of [['resident', renderResident], ['coordinator', renderCoordinator], ['team', renderTeam]]) {
+    const section = document.getElementById(id);
+    section.replaceChildren(...draw().flat(Infinity).filter(Boolean));
+  }
+  document.querySelectorAll('details > summary').forEach((s) => {
+    if (open.has(s.closest('section').id + s.closest('[data-case]')?.dataset.case + s.textContent)) s.parentElement.open = true;
+  });
+  if (active) {
+    const again = document.querySelector(`[data-key="${CSS.escape(active)}"]`);
+    again?.focus();
+    if (from !== null && from !== undefined) again?.setSelectionRange?.(from, to);
+  }
+}
+document.addEventListener('pointerdown', () => { pointerDown = true; });
+for (const name of ['pointerup', 'pointercancel']) {
+  document.addEventListener(name, () => setTimeout(() => {
+    pointerDown = false;
+    if (renderWaiting) { renderWaiting = false; render(); }
+  }, 0));
+}
+document.addEventListener('change', (event) => {
+  if (event.target.dataset?.key === 'resident.pick') {
+    store.resident = Number(event.target.value);
+    delete views.resident;
+    save();
+    poll();
+  } else if (event.target.tagName === 'SELECT') render();
+});
+
+async function syncOne(key, token) {
+  const res = await fetch('/api/sync', { headers: { Authorization: `Bearer ${token}`, ...(views[key] && etags[key] ? { 'If-None-Match': etags[key] } : {}) } });
+  if (res.status === 304) return false;
+  if (res.status === 401 && key === 'resident') { // the room was reset
+    store.residents = []; delete views.resident; save();
+    return true;
+  }
+  if (!res.ok) throw new Error(res.status === 401 ? 'This room is gone. Press "New room".' : `Sync error ${res.status}`);
+  etags[key] = res.headers.get('ETag');
+  views[key] = await res.json();
+  return true;
+}
+let lost = false;
+async function poll() {
+  if (!store) return;
+  const family = store.residents?.[store.resident];
+  const jobs = [['intake', store.tokens.intake], ['coordinator', store.tokens.coordinator], ...store.tokens.teams.map((t) => [t.teamId, t.token]), ...(family ? [['resident', family.token]] : [])];
+  try {
+    const changed = await Promise.all(jobs.map(([key, token]) => syncOne(key, token)));
+    if (lost) { lost = false; say('Connected again'); }
+    if (changed.some(Boolean)) render();
+  } catch (error) {
+    lost = true;
+    say(`Not connected: ${error.message}`, true);
+  }
+}
+async function newRoom() {
+  const room = await call(null, 'POST', '/rooms');
+  store = { ...room, residents: [], resident: 0 };
+  views = {};
+  clear('');
+  save();
+  document.getElementById('info').textContent = `Room ${room.roomId}`;
+  return 'New room with sample families';
+}
+document.getElementById('new-room').onclick = act('New room', newRoom);
+document.getElementById('reset').onclick = act('Reset', async () => {
+  await call(store.tokens.coordinator, 'POST', '/rooms/reset');
+  clear('');
+  return 'Room reset to the sample data';
+});
+(async () => {
+  if (store) document.getElementById('info').textContent = `Room ${store.roomId}`;
+  else await act('New room', newRoom)();
+  await poll();
+  for (;;) { await new Promise((resolve) => setTimeout(resolve, POLL_MS)); await poll(); }
+})();
+</script>
+</body>
+</html>

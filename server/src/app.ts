@@ -1,7 +1,8 @@
+import path from 'node:path';
 import express, { type Express } from 'express';
 import type { HealthResponse } from '../../shared/types.ts';
 import { requireAuth } from './auth.ts';
-import type { Config } from './config.ts';
+import { type Config, ROOT_DIR } from './config.ts';
 import type { Db } from './db.ts';
 import { errorHandler, notFound } from './errors.ts';
 import { logError } from './log.ts';
@@ -12,6 +13,9 @@ import { syncRoutes } from './routes/sync.ts';
 import { teamRoutes } from './routes/team.ts';
 
 const JSON_LIMIT = '32kb';
+const DEV_PAGE = path.join(ROOT_DIR, 'server', 'public', 'dev.html');
+const DEV_PAGE_POLICY =
+  "default-src 'none'; connect-src 'self'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
 
 export interface AppDeps {
   config: Config;
@@ -59,6 +63,10 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', () => {
     throw notFound('This API address');
   });
+  app.get('/dev', (_req, res) => {
+    res.set('Content-Security-Policy', DEV_PAGE_POLICY).sendFile(DEV_PAGE);
+  });
+
   app.use(errorHandler);
   return app;
 }
