@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ROOT_DIR, loadConfig } from '../src/config.ts';
-import { startServer, typeErrors } from './helpers.ts';
+import { api, createRoom, errorCode, startServer, typeErrors } from './helpers.ts';
 
 const SAMPLES = path.join(ROOT_DIR, 'docs', 'samples');
 const SAMPLE_TYPES: Record<string, string> = {
@@ -41,9 +41,10 @@ test('health reports the database and missing AI keys', async (t) => {
 test('an unknown API address returns the standard error', async (t) => {
   const server = await startServer();
   t.after(() => server.close());
-  const response = await fetch(`${server.url}/api/nothing`);
+  const { tokens } = await createRoom(server);
+  const response = await api(server, tokens.intake, 'GET', '/nothing');
   assert.equal(response.status, 404);
-  assert.equal(((await response.json()) as { error: { code: string } }).error.code, 'not_found');
+  assert.equal(errorCode(response), 'not_found');
 });
 
 test('invalid settings name the variable but not its value', () => {

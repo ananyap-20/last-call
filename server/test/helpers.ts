@@ -1,9 +1,17 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
+import type {
+  ApiError,
+  CoordinatorSync,
+  CreateReportResponse,
+  CreateRoomResponse,
+} from '../../shared/types.ts';
 import { createApp } from '../src/app.ts';
 import { type Config, loadConfig, ROOT_DIR } from '../src/config.ts';
 import { Db } from '../src/db.ts';
@@ -70,4 +78,64 @@ export function typeErrors(values: { type: string; json: unknown }[]): string[] 
   return ts
     .getPreEmitDiagnostics(program)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '));
+}
+
+export interface ApiResult<T = unknown> {
+  status: number;
+  body: T;
+  headers: Headers;
+}
+
+export async function api<T = unknown>(
+  server: TestServer,
+  token: string | null,
+  method: string,
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<ApiResult<T>> {
+  const response = await fetch(`${server.url}/api${url}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: (text ? JSON.parse(text) : null) as T,
+    headers: response.headers,
+  };
+}
+
+/** Like api(), but fails the test when the server refuses. */
+export async function ok<T>(...args: Parameters<typeof api>): Promise<T> {
+  const result = await api<T>(...args);
+  assert.ok(result.status < 300, `${args[2]} ${args[3]}: ${JSON.stringify(result.body)}`);
+  return result.body;
+}
+
+export const errorCode = (result: ApiResult): string => (result.body as ApiError).error.code;
+
+export const createRoom = (server: TestServer): Promise<CreateRoomResponse> =>
+  ok(server, null, 'POST', '/rooms');
+
+export const sync = <T = CoordinatorSync>(server: TestServer, token: string): Promise<T> =>
+  ok(server, token, 'GET', '/sync');
+
+export const report = (
+  server: TestServer,
+  token: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<CreateReportResponse> =>
+  ok(server, token, 'POST', '/reports', { eventId: randomUUID(), text, ...extra });
+
+/** Array item that must exist. */
+export function must<T>(value: T | undefined | null, what = 'value'): T {
+  assert.ok(value !== undefined && value !== null, `${what} is missing`);
+  return value;
 }

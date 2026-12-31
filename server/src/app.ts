@@ -1,9 +1,15 @@
 import express, { type Express } from 'express';
 import type { HealthResponse } from '../../shared/types.ts';
+import { requireAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { errorHandler, notFound } from './errors.ts';
 import { logError } from './log.ts';
+import { reportRoutes } from './routes/reports.ts';
+import { roomRoutes } from './routes/rooms.ts';
+import { syncRoutes } from './routes/sync.ts';
+
+const JSON_LIMIT = '32kb';
 
 export interface AppDeps {
   config: Config;
@@ -19,7 +25,8 @@ function databaseWorks(db: Db): boolean {
   }
 }
 
-export function createApp({ config, db }: AppDeps): Express {
+export function createApp(deps: AppDeps): Express {
+  const { config, db } = deps;
   const app = express();
   app.disable('x-powered-by');
   app.set('etag', false);
@@ -35,6 +42,10 @@ export function createApp({ config, db }: AppDeps): Express {
     };
     res.status(database ? 200 : 503).json(body);
   });
+
+  app.use('/api', express.json({ limit: JSON_LIMIT }));
+  app.use('/api', roomRoutes(deps));
+  app.use('/api', requireAuth(db), syncRoutes(deps), reportRoutes(deps));
 
   app.use('/api', () => {
     throw notFound('This API address');
