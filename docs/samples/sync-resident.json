@@ -1,0 +1,30 @@
+{
+  "role": "resident",
+  "revision": 9,
+  "notice": "Demo. Do not enter real personal details. In a real emergency, call 112.",
+  "case": {
+    "label": "Family D",
+    "status": "accepted",
+    "received": true,
+    "reviewed": true,
+    "teamAccepted": true,
+    "teams": [
+      "Team A"
+    ],
+    "receivedAt": "2026-12-31T10:00:00.000Z",
+    "confirmed": {
+      "place": "Terrace",
+      "condition": "Water rising",
+      "confirmedAt": "2026-12-31T10:06:00.000Z"
+    }
+  },
+  "messages": [
+    {
+      "id": "rep_1",
+      "text": "Hum flat 204 mein hain, madad chahiye.",
+      "hasAudio": false,
+      "receivedAt": "2026-12-31T10:00:00.000Z",
+      "status": "reviewed"
+    }
+  ]
+}

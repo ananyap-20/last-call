@@ -1,0 +1,156 @@
+{
+  "role": "coordinator",
+  "revision": 9,
+  "notice": "Demo. Do not enter real personal details. In a real emergency, call 112.",
+  "ai": {
+    "speech": false,
+    "llm": true,
+    "callsUsed": 2,
+    "callsLimit": 40
+  },
+  "reports": [
+    {
+      "id": "rep_2",
+      "caseId": "case_1",
+      "teamId": null,
+      "sourceRole": "resident",
+      "text": "Mummy flat 204 mein hain",
+      "hasAudio": false,
+      "transcript": null,
+      "form": null,
+      "observedAt": null,
+      "clientSentAt": "2026-12-31T10:09:00.000Z",
+      "receivedAt": "2026-12-31T10:09:00.000Z",
+      "aiStatus": "done",
+      "aiMessage": null,
+      "proposal": {
+        "kind": "household_update",
+        "need": null,
+        "complex": null,
+        "place": "Flat 204",
+        "condition": null,
+        "accessPointId": null,
+        "transportMode": null,
+        "accessStatus": null,
+        "timePhrase": null,
+        "uncertain": false,
+        "supportingPhrases": [
+          "flat 204"
+        ]
+      },
+      "reviewStatus": "pending",
+      "flags": [
+        "matches_earlier_place",
+        "time_unknown"
+      ],
+      "relatedWarningId": null
+    }
+  ],
+  "cases": [
+    {
+      "id": "case_1",
+      "label": "Family D",
+      "need": "evacuation",
+      "complex": "Shanti Residency",
+      "accessPointId": "ap_east",
+      "status": "accepted",
+      "unreachable": false,
+      "needsMoreHelp": false,
+      "currentVersion": 2,
+      "createdAt": "2026-12-31T10:00:00.000Z",
+      "versions": [
+        {
+          "version": 1,
+          "place": "Flat 204",
+          "condition": null,
+          "need": "evacuation",
+          "accessPointId": "ap_east",
+          "sourceReportId": "rep_1",
+          "observedAt": "2026-12-31T10:00:00.000Z",
+          "confirmedAt": "2026-12-31T10:01:00.000Z"
+        },
+        {
+          "version": 2,
+          "place": "Terrace",
+          "condition": "Water rising",
+          "need": "evacuation",
+          "accessPointId": "ap_east",
+          "sourceReportId": null,
+          "observedAt": "2026-12-31T10:05:00.000Z",
+          "confirmedAt": "2026-12-31T10:06:00.000Z"
+        }
+      ],
+      "entranceCheck": null
+    }
+  ],
+  "teams": [
+    {
+      "id": "team_a",
+      "name": "Team A",
+      "capabilities": [
+        "van",
+        "medical"
+      ]
+    },
+    {
+      "id": "team_b",
+      "name": "Team B",
+      "capabilities": [
+        "foot",
+        "van"
+      ]
+    }
+  ],
+  "accessPoints": [
+    {
+      "id": "ap_east",
+      "complex": "Shanti Residency",
+      "name": "East gate",
+      "aliases": [
+        "purab gate"
+      ]
+    },
+    {
+      "id": "ap_west",
+      "complex": "Shanti Residency",
+      "name": "West gate",
+      "aliases": [
+        "paschim gate"
+      ]
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg_1",
+      "caseId": "case_1",
+      "teamId": "team_a",
+      "status": "accepted",
+      "outcome": null,
+      "createdAt": "2026-12-31T10:02:00.000Z",
+      "caseVersionSeen": 1,
+      "caseAckPending": true
+    }
+  ],
+  "warnings": [
+    {
+      "id": "warn_1",
+      "accessPointId": "ap_east",
+      "transportMode": "van",
+      "description": "Tree fallen across the gate",
+      "text": "East gate: van access blocked. Tree fallen across the gate. Other ways in are unknown.",
+      "status": "confirmed",
+      "version": 1,
+      "sourceReportId": null,
+      "observedAt": null,
+      "updatedAt": "2026-12-31T10:08:00.000Z",
+      "recipients": [
+        {
+          "assignmentId": "asg_1",
+          "teamId": "team_a",
+          "caseId": "case_1",
+          "acknowledged": false
+        }
+      ]
+    }
+  ]
+}

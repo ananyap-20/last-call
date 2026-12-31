@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "version_conflict",
+    "message": "This family was updated by someone else. Check the latest details."
+  }
+}

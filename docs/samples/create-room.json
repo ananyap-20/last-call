@@ -1,0 +1,20 @@
+{
+  "roomId": "room_1",
+  "expiresAt": "2027-01-02T10:00:00.000Z",
+  "tokens": {
+    "intake": "intake-token",
+    "coordinator": "coordinator-token",
+    "teams": [
+      {
+        "teamId": "team_a",
+        "name": "Team A",
+        "token": "team_a-token"
+      },
+      {
+        "teamId": "team_b",
+        "name": "Team B",
+        "token": "team_b-token"
+      }
+    ]
+  }
+}

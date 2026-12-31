@@ -1,0 +1,20 @@
+{
+  "role": "intake",
+  "revision": 1,
+  "notice": "Demo. Do not enter real personal details. In a real emergency, call 112.",
+  "complexes": [
+    {
+      "name": "Shanti Residency",
+      "entrances": [
+        {
+          "id": "ap_east",
+          "name": "East gate"
+        },
+        {
+          "id": "ap_west",
+          "name": "West gate"
+        }
+      ]
+    }
+  ]
+}

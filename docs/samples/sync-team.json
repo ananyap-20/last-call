@@ -1,0 +1,72 @@
+{
+  "role": "team",
+  "revision": 9,
+  "notice": "Demo. Do not enter real personal details. In a real emergency, call 112.",
+  "team": {
+    "id": "team_a",
+    "name": "Team A",
+    "capabilities": [
+      "van",
+      "medical"
+    ]
+  },
+  "accessPoints": [
+    {
+      "id": "ap_east",
+      "complex": "Shanti Residency",
+      "name": "East gate"
+    },
+    {
+      "id": "ap_west",
+      "complex": "Shanti Residency",
+      "name": "West gate"
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg_1",
+      "status": "accepted",
+      "case": {
+        "id": "case_1",
+        "label": "Family D",
+        "need": "evacuation",
+        "complex": "Shanti Residency",
+        "entrance": "East gate",
+        "version": 2,
+        "place": "Terrace",
+        "condition": "Water rising",
+        "observedAt": "2026-12-31T10:05:00.000Z",
+        "confirmedAt": "2026-12-31T10:06:00.000Z",
+        "unreachable": false,
+        "needsMoreHelp": false,
+        "needsAck": true,
+        "lastSeenVersion": 1,
+        "previousPlace": "Flat 204",
+        "changes": [
+          {
+            "field": "place",
+            "from": "Flat 204",
+            "to": "Terrace"
+          },
+          {
+            "field": "condition",
+            "from": null,
+            "to": "Water rising"
+          }
+        ],
+        "entranceCheck": null
+      },
+      "warnings": [
+        {
+          "id": "warn_1",
+          "version": 1,
+          "status": "confirmed",
+          "transportMode": "van",
+          "text": "East gate: van access blocked. Tree fallen across the gate. Other ways in are unknown.",
+          "observedAt": null,
+          "needsAck": true
+        }
+      ]
+    }
+  ]
+}
