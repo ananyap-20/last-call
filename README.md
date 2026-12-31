@@ -26,4 +26,12 @@ npm run test:e2e   # the real website, server and database in a browser, with a 
 The browser test needs Chromium once: `cd client && npx playwright install chromium`.
 To use an installed browser instead, set `BROWSER_CHANNEL=chrome` or `BROWSER_CHANNEL=msedge`.
 
+## Vercel
+
+Every push to `main` deploys the website and the server (`client/vercel.mjs`, `server/vercel/`).
+Vercel runs several instances with temporary disks, so rooms are shared through Redis: in the Vercel project,
+open Storage, create a free Upstash Redis database, connect it to this project, then redeploy.
+AI goes through Vercel AI Gateway with the project's own identity, so no key is needed. Test this version with
+`CLUSTER=1` (needs `redis-server`): `cd client && node vercel.mjs && cd .. && CLUSTER=1 node client/e2e.mjs`.
+
 API: [docs/API.md](docs/API.md) · Hosting: [docs/DEPLOY.md](docs/DEPLOY.md)

@@ -34,11 +34,11 @@ fake.reply = (request) => {
     });
   return reply({ uncertain: true });
 };
-const server = await startServer({
-  llm: fake.provider,
-  speech: fake.provider,
-  speechMinIntervalMs: 0,
-});
+const settings = { llm: fake.provider, speech: fake.provider, speechMinIntervalMs: 0 };
+// CLUSTER=1 runs the Vercel version: two instances, a random balancer and a real Redis.
+const server = process.env.CLUSTER
+  ? await (await import('../server/test/cluster.ts')).startCluster(fake.provider)
+  : await startServer(settings);
 const browser = await chromium.launch({
   executablePath: process.env.BROWSER_PATH,
   channel: process.env.BROWSER_CHANNEL,
