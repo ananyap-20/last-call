@@ -1,6 +1,6 @@
 // Allowed origins, safe headers and request limits.
 import type { Request, RequestHandler } from 'express';
-import rateLimit, { type Options } from 'express-rate-limit';
+import { type Options, rateLimit } from 'express-rate-limit';
 import { authOf } from './auth.ts';
 import type { Config } from './config.ts';
 import { AppError } from './errors.ts';

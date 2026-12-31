@@ -12,6 +12,7 @@ import { roomRoutes } from './routes/rooms.ts';
 import { syncRoutes } from './routes/sync.ts';
 import { teamRoutes } from './routes/team.ts';
 import { allowOrigins, limitWrites, safeHeaders } from './security.ts';
+import { website } from './website.ts';
 
 const JSON_LIMIT = '32kb';
 const DEV_PAGE = path.join(ROOT_DIR, 'server', 'public', 'dev.html');
@@ -73,6 +74,8 @@ export function createApp(deps: AppDeps): Express {
   app.get('/dev', (_req, res) => {
     res.set('Content-Security-Policy', DEV_PAGE_POLICY).sendFile(DEV_PAGE);
   });
+
+  app.use(website(config));
 
   app.use(errorHandler);
   return app;

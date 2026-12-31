@@ -1,0 +1,33 @@
+# One always-on server with one persistent disk. Steps: docs/DEPLOY.md
+# This costs money: Render only allows disks on paid services.
+# Never raise the number of instances: SQLite and the AI worker need exactly one.
+services:
+  - type: web
+    name: last-call
+    runtime: docker
+    region: singapore
+    numInstances: 1
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/health
+    disk:
+      name: last-call-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: '1'
+      # Render asks for these. They are never stored in the repo.
+      - key: SPEECH_BASE_URL
+        sync: false
+      - key: SPEECH_API_KEY
+        sync: false
+      - key: SPEECH_MODEL
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        sync: false
