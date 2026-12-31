@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"server/test/**/*.test.ts\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"server/src/**\" \"server/test/**/*.test.ts\"",
+    "smoke:ai": "node server/scripts/smoke-ai.ts",
+    "eval:ai": "node server/scripts/eval-ai.ts",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

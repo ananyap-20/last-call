@@ -18,6 +18,7 @@ import type {
   TeamAssignment,
   TeamSync,
 } from '../../shared/types.ts';
+import { AiWorker } from '../src/ai/worker.ts';
 import { createApp } from '../src/app.ts';
 import { type Config, loadConfig, ROOT_DIR } from '../src/config.ts';
 import { Db } from '../src/db.ts';
@@ -26,6 +27,7 @@ export interface TestServer {
   url: string;
   config: Config;
   db: Db;
+  worker: AiWorker;
   close(): Promise<void>;
 }
 
@@ -35,7 +37,9 @@ export async function startServer(overrides: Partial<Config> = {}): Promise<Test
   mkdirSync(path.join(dataDir, 'audio'));
   const config: Config = { ...loadConfig({}), dataDir, ...overrides };
   const db = new Db(path.join(dataDir, 'test.db'));
-  const app = createApp({ config, db });
+  const worker = new AiWorker(db, config);
+  worker.start();
+  const app = createApp({ config, db, kickAi: worker.kick });
   const server = await new Promise<Server>((resolve) => {
     const started = app.listen(0, '127.0.0.1', () => resolve(started));
   });
@@ -43,7 +47,9 @@ export async function startServer(overrides: Partial<Config> = {}): Promise<Test
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     config,
     db,
+    worker,
     async close() {
+      await worker.stop();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       db.close();
@@ -240,5 +246,45 @@ export async function openRoom(server: TestServer) {
   return {
     roomId, tokens, coordinator, intake, team, state, caseById, entrance, review, assign,
     setStatus, addFamily, updateFamily, assignAndAccept, block, teamView, alerts, ack, assignmentOf,
+  };
+}
+
+/** Asks again until the condition holds. */
+export async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    assert.ok(Date.now() < deadline, `timed out, last value: ${JSON.stringify(value).slice(0, 500)}`);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+/** Waits until AI has finished with a report, whatever the result. */
+export const settled = async (server: TestServer, coordinator: string, reportId: string) =>
+  until(
+    async () => must((await sync(server, coordinator)).reports.find((r) => r.id === reportId)),
+    (r) => r.aiStatus !== 'pending' && r.aiStatus !== 'processing',
+  );
+
+export async function sendAudio(
+  server: TestServer,
+  token: string,
+  wav: Uint8Array,
+  fields: Record<string, string> = {},
+  fileName = 'recording.wav',
+): Promise<ApiResult<CreateReportResponse>> {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ eventId: randomUUID(), ...fields })) form.append(key, value);
+  form.append('audio', new Blob([Uint8Array.from(wav)]), fileName);
+  const response = await fetch(`${server.url}/api/reports`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  return {
+    status: response.status,
+    body: (await response.json()) as CreateReportResponse,
+    headers: response.headers,
   };
 }

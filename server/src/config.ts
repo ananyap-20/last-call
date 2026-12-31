@@ -1,7 +1,14 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
 export const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
+
+/** Loads .env if there is one. Variables that are already set win. */
+export function loadEnvFile(): void {
+  const file = path.join(ROOT_DIR, '.env');
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 const emptyToUndefined = (value: unknown): unknown => (value === '' ? undefined : value);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().optional());

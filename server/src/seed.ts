@@ -26,6 +26,11 @@ const WEST_ALIASES = [
   'पश्चिम दरवाजा',
 ];
 
+export const SEED_ENTRANCES = [
+  { complex: COMPLEX, name: 'East gate', aliases: EAST_ALIASES },
+  { complex: COMPLEX, name: 'West gate', aliases: WEST_ALIASES },
+] as const;
+
 const TEAMS = [
   { name: 'Team A', capabilities: ['van', 'medical'] },
   { name: 'Team B', capabilities: ['foot', 'van'] },
@@ -117,16 +122,9 @@ function insertAcceptedCase(db: Db, roomId: string, seed: SeedCase): void {
 
 /** Entrances and two families. The room and its teams must exist already. */
 export function seedRoomData(db: Db, roomId: string): void {
-  const east = insertAccessPoint(db, roomId, {
-    complex: COMPLEX,
-    name: 'East gate',
-    aliases: EAST_ALIASES,
-  });
-  const west = insertAccessPoint(db, roomId, {
-    complex: COMPLEX,
-    name: 'West gate',
-    aliases: WEST_ALIASES,
-  });
+  const [eastGate, westGate] = SEED_ENTRANCES;
+  const east = insertAccessPoint(db, roomId, eastGate);
+  const west = insertAccessPoint(db, roomId, westGate);
   insertAcceptedCase(db, roomId, {
     label: 'Family B',
     need: 'water',

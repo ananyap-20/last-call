@@ -20,6 +20,8 @@ const DEV_PAGE_POLICY =
 export interface AppDeps {
   config: Config;
   db: Db;
+  /** Tells the AI worker that a report is waiting. */
+  kickAi: () => void;
 }
 
 function databaseWorks(db: Db): boolean {

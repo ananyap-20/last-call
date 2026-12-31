@@ -6,13 +6,18 @@ import { AppError, badRequest, conflict, notFound } from './errors.ts';
 import type { ReportRow } from './rows.ts';
 import type { CreateReportInput } from './schemas.ts';
 
-export const MAX_REPORTS_PER_ROOM = 500;
+const MAX_REPORTS_PER_ROOM = 500;
+/** Up to 2 MB each, so one room can never fill the disk. */
+const MAX_RECORDINGS_PER_ROOM = 60;
 /** A phone clock may run a little fast. Anything later than this is not a real observation. */
 const CLOCK_SKEW_MS = 2 * 60 * 1000;
 
 export const AI_MESSAGES = {
   unavailable: 'AI unavailable, fill manually.',
   speechUnavailable: 'Voice to text unavailable. Play the recording and fill manually.',
+  noSpeech: 'No speech was heard. Play the recording and fill manually.',
+  failed: 'AI did not work this time. Fill manually or try again.',
+  limit: 'The AI limit for this room is used up. Fill manually.',
 } as const;
 
 /** Decides whether AI can help with this report at all. */
@@ -141,10 +146,15 @@ export function saveReport(
   const receivedAt = now();
   const ai = initialAiState(config, { hasText: Boolean(input.text), hasAudio: Boolean(audioPath) });
   return db.roomTx(auth.roomId, () => {
-    const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM reports WHERE room_id = :room', {
-      room: auth.roomId,
-    });
-    if ((count?.n ?? 0) >= MAX_REPORTS_PER_ROOM) {
+    const used = db.get<{ reports: number; recordings: number }>(
+      `SELECT COUNT(*) AS reports, COUNT(audio_path) AS recordings
+       FROM reports WHERE room_id = :room`,
+      { room: auth.roomId },
+    );
+    const full =
+      (used?.reports ?? 0) >= MAX_REPORTS_PER_ROOM ||
+      (audioPath !== null && (used?.recordings ?? 0) >= MAX_RECORDINGS_PER_ROOM);
+    if (full) {
       throw new AppError(429, 'room_full', 'This demo room is full. Reset it or make a new one.');
     }
     const id = newId('rep');
