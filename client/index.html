@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Call — Flood relief coordination</title>
+<meta name="description" content="Last Call helps flood rescue crews find families who have moved and warns teams when access is blocked.">
+<meta name="theme-color" content="#082541">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Last Call — Flood relief coordination">
+<meta property="og:description" content="When a family moves to safety, can rescuers still find them?">
+<meta property="og:image" content="art/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A rescue boat crosses a flooded neighbourhood under a break in the clouds.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="art/social.jpg">
+<link rel="preload" as="script" href="river.layer.js">
+<link rel="stylesheet" href="story.css">
+<script defer src="vendor/gsap.min.js"></script><script defer src="vendor/ScrollTrigger.min.js"></script>
+<script defer src="signal.js"></script></head>
+<body>
+<div class="world" aria-hidden="true"><canvas></canvas><div class="shade"></div></div>
+<header>
+  <a class="brand" href="#home" aria-label="Last Call home">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 36q5-4 10 0t10 0 10 0 9 0M4 42q5-4 10 0t10 0 10 0 9 0M20 30l4-15 4 15M16 9a10 10 0 0 0 0 12M32 9a10 10 0 0 1 0 12M11 4a16 16 0 0 0 0 22M37 4a16 16 0 0 1 0 22"/><circle cx="24" cy="15" r="3" fill="currentColor"/></svg>
+    Last Call
+  </a>
+  <nav aria-label="Main"><a href="#home">Home</a><a class="cta" href="demo.html">Get Started <span>&#8599;</span></a></nav>
+</header>
+<main>
+  <section id="home">
+    <div class="copy">
+      <h1 id="signal">Last <i>Call</i></h1>
+      <p>Floodwater forces a family onto the roof. Their rescuers are still searching <mark>Flat 204.</mark></p>
+      <a class="next" href="#family"><b>↓</b> Follow the story</a>
+    </div>
+  </section>
+  <section id="family">
+    <div class="copy">
+      <small>Shanti Residency · Flat 204</small>
+      <h2><span class="quote">“</span>We’re on the<br><i>terrace now.”</i></h2>
+      <p>Last Call uses AI to pick out the new location in a voice note. A coordinator checks it. Only the family’s rescue crew gets the update.</p>
+      <a class="next" href="#teams"><b>↓</b> Follow the crew</a>
+    </div>
+  </section>
+  <section id="teams">
+    <div class="copy">
+      <small>Field report · East gate</small>
+      <h2>The east gate<br><i>is blocked.</i></h2>
+      <p>A fallen tree stops the first van. Another crew is on its way. One confirmed warning reaches both crews without sharing family details.</p>
+      <a class="next" href="#try"><b>↓</b> See it in action</a>
+    </div>
+  </section>
+  <section id="try">
+    <div class="copy">
+      <h2>Take the <i>call.</i></h2>
+      <p>Send a request as a resident, check it as a coordinator and watch the rescue instructions change.</p>
+      <a class="cta launch" href="demo.html">Get Started <span>↗</span></a>
+    </div>
+  </section>
+</main>
+<footer>
+    <div class="notice">Use fictional details. For emergencies, call&nbsp;112.</div>
+  <div class="progress"><span id="number">01</span><div><i></i></div>04</div>
+</footer>
+
+</body></html>
