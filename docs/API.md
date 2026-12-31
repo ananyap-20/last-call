@@ -104,6 +104,8 @@ edit, then send **the final values on screen**. The server never applies the AI 
 - `description` of an entrance warning goes to every team there. Keep family details out of it.
 - `accessStatus: "clear"` only records the report. To clear the warning, a coordinator uses `PATCH /api/warnings/:id`.
   `report.relatedWarningId` tells you which one.
+- One review makes one decision. If a family's message also says a gate is blocked, confirm the family details and add
+  the warning with `POST /api/warnings`.
 - A family that was closed needs `"reopen": true`.
 
 **Show the flags** next to the suggestion:

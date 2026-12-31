@@ -8,9 +8,15 @@ import path from 'node:path';
 import ts from 'typescript';
 import type {
   ApiError,
+  AssignmentResponse,
+  CoordinatorAssignment,
+  CoordinatorCase,
   CoordinatorSync,
   CreateReportResponse,
   CreateRoomResponse,
+  ReviewResponse,
+  TeamAssignment,
+  TeamSync,
 } from '../../shared/types.ts';
 import { createApp } from '../src/app.ts';
 import { type Config, loadConfig, ROOT_DIR } from '../src/config.ts';
@@ -138,4 +144,101 @@ export const report = (
 export function must<T>(value: T | undefined | null, what = 'value'): T {
   assert.ok(value !== undefined && value !== null, `${what} is missing`);
   return value;
+}
+
+/** One room with short names for the actions that tests repeat. All of it is real HTTP. */
+export async function openRoom(server: TestServer) {
+  const { tokens, roomId } = await createRoom(server);
+  const team = (name: string) => must(tokens.teams.find((t) => t.name === name));
+  const { coordinator, intake } = tokens;
+  const state = () => sync(server, coordinator);
+
+  const caseById = async (id: string): Promise<CoordinatorCase> =>
+    must((await state()).cases.find((c) => c.id === id));
+  const entrance = async (name: string): Promise<string> =>
+    must((await state()).accessPoints.find((a) => a.name === name)).id;
+  const review = (reportId: string, body: Record<string, unknown>): Promise<ReviewResponse> =>
+    ok(server, coordinator, 'POST', `/reports/${reportId}/review`, body);
+  const assign = (caseId: string, teamName: string): Promise<AssignmentResponse> =>
+    ok(server, coordinator, 'POST', '/assignments', { caseId, teamId: team(teamName).teamId });
+  const setStatus = (teamName: string, id: string, body: Record<string, unknown>) =>
+    ok<AssignmentResponse>(server, team(teamName).token, 'PATCH', `/assignments/${id}`, body);
+
+  /** Resident asks, coordinator confirms. */
+  const addFamily = async (fields: {
+    label: string;
+    place?: string;
+    entrance?: string;
+    complex?: string;
+  }) => {
+    const sent = await report(server, intake, 'Madad chahiye', {
+      observedAt: '2026-01-01T10:00:00.000Z',
+    });
+    const caseId = must(sent.caseId);
+    await review(sent.reportId, {
+      decision: 'confirm',
+      kind: 'new_request',
+      baseVersion: 0,
+      label: fields.label,
+      need: 'evacuation',
+      place: fields.place ?? 'Flat 204',
+      ...(fields.complex ? { complex: fields.complex } : {}),
+      ...(fields.entrance ? { accessPointId: await entrance(fields.entrance) } : {}),
+    });
+    return { caseId, residentToken: must(sent.residentToken) };
+  };
+
+  /** A follow-up from the family that the coordinator confirms. */
+  const updateFamily = async (
+    residentToken: string,
+    caseId: string,
+    changes: Record<string, unknown>,
+    observedAt = '2026-01-01T11:00:00.000Z',
+  ) => {
+    const sent = await report(server, residentToken, 'Update', { observedAt });
+    return review(sent.reportId, {
+      decision: 'confirm',
+      kind: 'household_update',
+      baseVersion: (await caseById(caseId)).currentVersion,
+      ...changes,
+    });
+  };
+
+  const assignAndAccept = async (caseId: string, teamName: string): Promise<string> => {
+    const { id } = await assign(caseId, teamName);
+    await setStatus(teamName, id, { status: 'accepted' });
+    return id;
+  };
+
+  const block = (accessPointId: string, transportMode = 'van', description = 'Tree fallen') =>
+    ok<{ id: string; version: number }>(server, coordinator, 'POST', '/warnings', {
+      accessPointId,
+      transportMode,
+      description,
+    });
+
+  const teamView = async (name: string): Promise<TeamAssignment[]> =>
+    (await sync<TeamSync>(server, team(name).token)).assignments;
+
+  /** Labels of families with an unread household update, and unread warnings, for one team. */
+  const alerts = async (name: string) => {
+    const assignments = await teamView(name);
+    return {
+      updates: assignments.filter((a) => a.case.needsAck).map((a) => a.case.label),
+      warnings: assignments.flatMap((a) =>
+        a.warnings.filter((w) => w.needsAck).map((w) => `${a.case.label}: ${w.text}`),
+      ),
+    };
+  };
+
+  const ack = (teamName: string, assignmentId: string, itemType: string, itemId: string, version: number) =>
+    api(server, team(teamName).token, 'POST', '/acks', { assignmentId, itemType, itemId, version });
+
+  const assignmentOf = async (id: string): Promise<CoordinatorAssignment> =>
+    must((await state()).assignments.find((a) => a.id === id));
+
+  return {
+    roomId, tokens, coordinator, intake, team, state, caseById, entrance, review, assign,
+    setStatus, addFamily, updateFamily, assignAndAccept, block, teamView, alerts, ack, assignmentOf,
+  };
 }

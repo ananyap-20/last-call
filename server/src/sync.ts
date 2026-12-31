@@ -23,6 +23,7 @@ import type {
   WarningRow,
 } from './rows.ts';
 import { caseDeliveries, entranceCheck, warningDeliveries, warningText } from './rules.ts';
+import { residentSync, teamSync } from './sync-field.ts';
 
 export const NOTICE = 'Demo. Do not enter real personal details. In a real emergency, call 112.';
 
@@ -203,12 +204,17 @@ export function buildSync(db: Db, config: Config, auth: Auth): SyncResponse {
     { room: auth.roomId },
   );
   if (!room) throw new AppError(401, 'bad_token', 'This link is not valid any more.');
+  const head = { revision: room.revision, notice: NOTICE };
+  if (auth.role === 'team' && auth.teamId) return teamSync(db, auth.roomId, auth.teamId, head);
+  if (auth.role === 'resident' && auth.caseId) {
+    return residentSync(db, auth.roomId, auth.caseId, head);
+  }
   switch (auth.role) {
     case 'intake':
       return intakeSync(db, auth.roomId, room.revision);
     case 'coordinator':
       return coordinatorSync(db, config, auth.roomId, room);
     default:
-      throw new AppError(501, 'not_ready', 'This view is not ready yet.');
+      throw new AppError(401, 'bad_token', 'This link is not valid any more.');
   }
 }

@@ -5,9 +5,11 @@ import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { errorHandler, notFound } from './errors.ts';
 import { logError } from './log.ts';
+import { coordinatorRoutes } from './routes/coordinator.ts';
 import { reportRoutes } from './routes/reports.ts';
 import { roomRoutes } from './routes/rooms.ts';
 import { syncRoutes } from './routes/sync.ts';
+import { teamRoutes } from './routes/team.ts';
 
 const JSON_LIMIT = '32kb';
 
@@ -45,7 +47,14 @@ export function createApp(deps: AppDeps): Express {
 
   app.use('/api', express.json({ limit: JSON_LIMIT }));
   app.use('/api', roomRoutes(deps));
-  app.use('/api', requireAuth(db), syncRoutes(deps), reportRoutes(deps));
+  app.use(
+    '/api',
+    requireAuth(db),
+    syncRoutes(deps),
+    reportRoutes(deps),
+    coordinatorRoutes(deps),
+    teamRoutes(deps),
+  );
 
   app.use('/api', () => {
     throw notFound('This API address');
