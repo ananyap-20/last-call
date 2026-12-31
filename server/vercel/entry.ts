@@ -1,17 +1,18 @@
-// Runs the same app as one Vercel Function. The disk there is temporary: rooms are lost when
-// Vercel replaces the instance. For lasting data use the normal server (docs/DEPLOY.md).
+// Runs the same app as a Vercel Function. The disk there is temporary and not shared, so rooms
+// are kept in Redis (shared-rooms.ts). The normal server (src/index.ts) does not need Redis.
 import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { AiWorker } from '../src/ai/worker.ts';
 import { createApp } from '../src/app.ts';
 import { audioDir } from '../src/audio.ts';
 import { startSweeping } from '../src/cleanup.ts';
 import { loadConfig } from '../src/config.ts';
 import { Db } from '../src/db.ts';
+import { logError } from '../src/log.ts';
+import { Redis } from './redis.ts';
+import { SharedRooms } from './shared-rooms.ts';
 
-const AI_WAIT_MS = 50_000;
 /** Replaced on every request by the project's own short-lived identity token. */
 const PROJECT_IDENTITY = 'vercel-oidc';
 
@@ -34,16 +35,7 @@ const worker = new AiWorker(db, config);
 worker.start();
 const app = createApp({ config, db, kickAi: worker.kick });
 
-/** Vercel pauses an instance between requests, so ask it to stay until the AI has answered. */
-async function aiIsDone(): Promise<void> {
-  const end = Date.now() + AI_WAIT_MS;
-  do await sleep(300);
-  while (
-    Date.now() < end &&
-    db.get("SELECT 1 FROM reports WHERE ai_status IN ('pending', 'processing') LIMIT 1")
-  );
-}
-
+/** Vercel pauses an instance between requests. This asks it to stay until the work is done. */
 interface VercelContext {
   get?: () => { waitUntil?: (work: Promise<unknown>) => void } | undefined;
 }
@@ -52,11 +44,24 @@ function keepAlive(work: Promise<unknown>): void {
   holder[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(work);
 }
 
-export default function handler(req: IncomingMessage, res: ServerResponse): void {
+const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
+const key = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+const rooms = url && key ? new SharedRooms(db, config, new Redis(url, key), keepAlive) : null;
+if (!rooms) logError('No Redis is connected: rooms will not survive on Vercel', null);
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const token = req.headers['x-vercel-oidc-token'];
   if (typeof token === 'string') for (const p of usesIdentity) if (p) p.apiKey = token;
-  if (req.method === 'POST' && req.url?.startsWith('/api/reports')) {
-    res.once('finish', () => keepAlive(aiIsDone()));
+  if (!rooms || req.url === '/api/health') {
+    app(req, res);
+    return;
   }
-  app(req, res);
+  try {
+    await rooms.handle(req, res, app);
+  } catch (error) {
+    logError('shared rooms problem', error);
+    if (res.headersSent) return;
+    const body = { error: { code: 'try_again', message: 'The server is busy. Please try again.' } };
+    res.writeHead(502, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+  }
 }
