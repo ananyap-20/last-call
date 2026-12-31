@@ -40,6 +40,7 @@ export async function callProvider(
   path: string,
   body: FormData | string,
   options: CallOptions,
+  headers: Record<string, string> = {},
 ): Promise<unknown> {
   options.spend();
   const timeout = AbortSignal.timeout(options.timeoutMs);
@@ -49,6 +50,7 @@ export async function callProvider(
       headers: {
         Authorization: `Bearer ${provider.apiKey}`,
         ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
       },
       body,
       signal: AbortSignal.any([timeout, options.signal]),

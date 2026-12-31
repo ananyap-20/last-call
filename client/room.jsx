@@ -132,6 +132,7 @@ function Panel({ token, role, onResident, controls, hidden, onNotice, onExpired 
     if (preview) return;
     let timer,
       dead = false,
+      denied = 0,
       etag;
     async function poll() {
       try {
@@ -143,9 +144,11 @@ function Panel({ token, role, onResident, controls, hidden, onNotice, onExpired 
           etag = result.etag;
         }
         stale('');
+        denied = 0;
       } catch (e) {
         if (dead) return;
-        if (e.status === 401) {
+        // Ask again before giving up on a room: a restarting server can refuse once.
+        if (e.status === 401 && ++denied > 2) {
           set(null);
           stale('Private link expired. Open a new room from Home.');
           onExpired?.();
