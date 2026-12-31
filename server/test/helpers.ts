@@ -35,7 +35,7 @@ export interface TestServer {
 export async function startServer(overrides: Partial<Config> = {}): Promise<TestServer> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'last-call-test-'));
   mkdirSync(path.join(dataDir, 'audio'));
-  const config: Config = { ...loadConfig({}), dataDir, ...overrides };
+  const config: Config = { ...loadConfig({}), dataDir, roomsPerHourPerIp: 1000, ...overrides };
   const db = new Db(path.join(dataDir, 'test.db'));
   const worker = new AiWorker(db, config);
   worker.start();

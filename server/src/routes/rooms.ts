@@ -1,17 +1,16 @@
 import { Router } from 'express';
-import type { CreateRoomResponse } from '../../../shared/types.ts';
+import type { CreateRoomResponse, OkResponse } from '../../../shared/types.ts';
 import type { AppDeps } from '../app.ts';
-import { issueToken } from '../auth.ts';
+import { authOf, issueToken, requireAuth, requireRole } from '../auth.ts';
+import { resetRoom, ROOM_LIFETIME_MS } from '../cleanup.ts';
 import { newId, now } from '../db.ts';
+import { limitRooms } from '../security.ts';
 import { insertTeams, seedRoomData } from '../seed.ts';
 
-const ROOM_HOURS = 48;
-export const ROOM_LIFETIME_MS = ROOM_HOURS * 60 * 60 * 1000;
-
-export function roomRoutes({ db }: AppDeps): Router {
+export function roomRoutes({ db, config }: AppDeps): Router {
   const router = Router();
 
-  router.post('/rooms', (_req, res) => {
+  router.post('/rooms', limitRooms(config), (_req, res) => {
     const createdAt = now();
     const roomId = newId('room');
     const body = db.tx((): CreateRoomResponse => {
@@ -36,6 +35,12 @@ export function roomRoutes({ db }: AppDeps): Router {
       };
     });
     res.status(201).json(body);
+  });
+
+  router.post('/rooms/reset', requireAuth(db), requireRole('coordinator'), (_req, res) => {
+    resetRoom(db, config, authOf(res).roomId);
+    const body: OkResponse = { ok: true };
+    res.json(body);
   });
 
   return router;

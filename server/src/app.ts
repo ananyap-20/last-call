@@ -11,6 +11,7 @@ import { reportRoutes } from './routes/reports.ts';
 import { roomRoutes } from './routes/rooms.ts';
 import { syncRoutes } from './routes/sync.ts';
 import { teamRoutes } from './routes/team.ts';
+import { allowOrigins, limitWrites, safeHeaders } from './security.ts';
 
 const JSON_LIMIT = '32kb';
 const DEV_PAGE = path.join(ROOT_DIR, 'server', 'public', 'dev.html');
@@ -40,6 +41,9 @@ export function createApp(deps: AppDeps): Express {
   app.set('etag', false);
   app.set('trust proxy', config.trustProxy);
 
+  app.use(safeHeaders);
+  app.use('/api', allowOrigins(config));
+
   app.get('/api/health', (_req, res) => {
     const database = databaseWorks(db);
     const body: HealthResponse = {
@@ -56,6 +60,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     '/api',
     requireAuth(db),
+    limitWrites(config),
     syncRoutes(deps),
     reportRoutes(deps),
     coordinatorRoutes(deps),
