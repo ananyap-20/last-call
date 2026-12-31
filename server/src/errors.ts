@@ -32,13 +32,17 @@ function describeZodError(error: ZodError): string {
   return `Please check: ${[...new Set(parts)].join('; ')}`;
 }
 
+const BAD_UPLOAD = 'The upload is not valid. Send one WAV file in "audio".';
+/** For uploads that stop half way or are not real multipart. */
+export const badUpload = (): AppError => badRequest('invalid_upload', BAD_UPLOAD);
+
 function toAppError(error: unknown): AppError | null {
   if (error instanceof AppError) return error;
   if (error instanceof ZodError) return badRequest('invalid_input', describeZodError(error));
   if (error instanceof multer.MulterError) {
     return error.code === 'LIMIT_FILE_SIZE'
       ? new AppError(413, 'file_too_large', 'The recording is larger than 2 MB.')
-      : badRequest('invalid_upload', 'The upload is not valid. Send one WAV file in "audio".');
+      : badUpload();
   }
   const status = (error as { status?: unknown } | null)?.status;
   if (status === 413) return new AppError(413, 'too_large', 'The request is too large.');

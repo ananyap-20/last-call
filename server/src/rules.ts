@@ -58,12 +58,21 @@ export function caseDeliveries(db: Db, roomId: string): Map<string, CaseDelivery
   return new Map(rows.map((row) => [row.assignment_id, row]));
 }
 
-const sameText = (a: string, b: string): boolean =>
-  a.trim().toLowerCase() === b.trim().toLowerCase();
+const plain = (name: string): string =>
+  name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Finds a typed building name in this room's list, ignoring capitals and extra spaces. */
+export function knownComplex(
+  name: string,
+  accessPoints: readonly Pick<AccessPointRow, 'complex'>[],
+): string | null {
+  return accessPoints.find((point) => plain(point.complex) === plain(name))?.complex ?? null;
+}
 
 /**
- * A warning may affect a case whose entrance is unknown. If even the complex is unknown,
- * any active warning in the room counts, because staying quiet would look like "safe".
+ * A warning may affect a case whose entrance is unknown. If the complex is also unknown, or is
+ * a name we do not recognise, any active warning in the room counts, because staying quiet
+ * would look like "safe".
  */
 export function entranceCheck(
   kase: Pick<CaseRow, 'access_point_id' | 'complex' | 'status'>,
@@ -75,7 +84,8 @@ export function entranceCheck(
     .filter((warning) => warning.status !== 'cleared')
     .map((warning) => accessPoints.find((point) => point.id === warning.access_point_id)?.complex)
     .filter((complex) => complex !== undefined);
-  const concerned = affected.some((name) => !kase.complex || sameText(name, kase.complex));
+  const complex = kase.complex && knownComplex(kase.complex, accessPoints);
+  const concerned = affected.some((name) => !complex || plain(name) === plain(complex));
   return concerned ? 'entrance_unknown_check_manually' : null;
 }
 

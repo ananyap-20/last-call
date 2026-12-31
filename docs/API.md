@@ -100,6 +100,8 @@ edit, then send **the final values on screen**. The server never applies the AI 
 - `baseVersion` is the case's `currentVersion` on screen (0 for a new family). If someone changed the case meanwhile
   you get **409 `version_conflict`** and nothing changes. Sync again and show the new details.
 - A missing or `null` field means "not mentioned" and keeps the current value.
+- `complex`: use a name from `accessPoints` when you can. Another known building removes the old entrance. A name we do
+  not know never removes a confirmed entrance.
 - If `report.caseId` is `null`: send `caseId` to link a family by hand, or use `kind: "new_request"` to create one.
 - `description` of an entrance warning goes to every team there. Keep family details out of it.
 - `accessStatus: "clear"` only records the report. To clear the warning, a coordinator uses `PATCH /api/warnings/:id`.
@@ -126,6 +128,7 @@ person fill the form. `POST /api/reports/:id/retry-ai` tries again.
 | `POST /api/access-points` | `{ "complex": "Shanti Residency", "name": "North gate", "aliases": [] }` |
 | `POST /api/assignments` | `{ "caseId": "...", "teamId": "..." }`. The case must be reviewed first |
 | `PATCH /api/cases/:id` | any of `need`, `complex`, `accessPointId`, `unreachable`, `needsMoreHelp`, `status: "closed"` |
+| | To change to a building that is not in the list, also send `accessPointId` (`null` for no entrance), or you get 400 `entrance_mismatch` |
 | `POST /api/warnings` | `{ "accessPointId": "...", "transportMode": "van", "description": "..." }` |
 | `PATCH /api/warnings/:id` | `{ "status": "needs_recheck" or "cleared", "baseVersion": 1 }` |
 | `POST /api/rooms/reset` | none. Resident tokens stop working, the others keep working |
@@ -157,6 +160,9 @@ Always `{ "error": { "code": "...", "message": "..." } }`. The message is simple
 | 404 | Not found in this room | Sync again |
 | 409 | Something changed, or the step is not possible now | Sync again and show the message |
 | 413 | File too large or too long | Ask for a shorter recording |
-| 429 | Too many requests | Wait. Keep the same `eventId` and retry |
+| 429 | Too many requests, or this demo room is full | Wait. Keep the same `eventId` and retry. If it is full, show the message |
+| 503 | `server_full`: no space for recordings or new rooms | Ask the person to type instead |
+
+A retry also returns a new `residentToken`. Use the newest one: only the last 5 links of a family keep working.
 
 If the network fails, keep the report on the phone and retry with the same `eventId`. Say "sent" only after a 200 or 201.

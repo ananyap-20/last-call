@@ -9,6 +9,7 @@ import type { CreateReportInput } from './schemas.ts';
 const MAX_REPORTS_PER_ROOM = 500;
 /** Up to 2 MB each, so one room can never fill the disk. */
 const MAX_RECORDINGS_PER_ROOM = 60;
+const LINKS_PER_FAMILY = 5;
 /** A phone clock may run a little fast. Anything later than this is not a real observation. */
 const CLOCK_SKEW_MS = 2 * 60 * 1000;
 
@@ -17,6 +18,8 @@ export const AI_MESSAGES = {
   speechUnavailable: 'Voice to text unavailable. Play the recording and fill manually.',
   noSpeech: 'No speech was heard. Play the recording and fill manually.',
   failed: 'AI did not work this time. Fill manually or try again.',
+  busy: 'AI is very busy right now. Fill manually or try again later.',
+  reviewed: 'Reviewed before AI was needed.',
   limit: 'The AI limit for this room is used up. Fill manually.',
 } as const;
 
@@ -118,7 +121,20 @@ function reply(db: Db, auth: Auth, report: ReportRow): CreateReportResponse {
   };
   if (auth.role !== 'intake' || !report.case_id) return body;
   const residentToken = issueToken(db, auth.roomId, 'resident', { caseId: report.case_id });
+  dropOldLinks(db, auth.roomId, report.case_id);
   return { ...body, residentToken };
+}
+
+/** Every retry makes a new link. Only the newest few keep working, so they cannot pile up. */
+function dropOldLinks(db: Db, roomId: string, caseId: string): void {
+  db.run(
+    `DELETE FROM access_tokens
+     WHERE room_id = :room AND case_id = :case AND role = 'resident' AND rowid NOT IN (
+       SELECT rowid FROM access_tokens
+       WHERE room_id = :room AND case_id = :case AND role = 'resident'
+       ORDER BY rowid DESC LIMIT :keep)`,
+    { room: roomId, case: caseId, keep: LINKS_PER_FAMILY },
+  );
 }
 
 /** Finds an earlier copy of the same message, so a retry never makes a second report. */

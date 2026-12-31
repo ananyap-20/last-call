@@ -10,7 +10,7 @@ import {
 } from './cases.ts';
 import { type Db, now } from './db.ts';
 import { badRequest, conflict } from './errors.ts';
-import { createCase, findReport } from './reports.ts';
+import { AI_MESSAGES, createCase, findReport } from './reports.ts';
 import type { CaseRow, ReportRow } from './rows.ts';
 import type { AccessReviewInput, CaseReviewInput, reviewSchema } from './schemas.ts';
 import { raiseWarning } from './warnings.ts';
@@ -127,9 +127,9 @@ export function reviewReport(
   });
   // No need to spend an AI call on something a person has already decided.
   db.run(
-    `UPDATE reports SET ai_status = 'skipped', ai_error = 'Reviewed before AI was needed.'
+    `UPDATE reports SET ai_status = 'skipped', ai_error = :message
      WHERE id = :id AND room_id = :room AND ai_status = 'pending'`,
-    { id: reportId, room: roomId },
+    { id: reportId, room: roomId, message: AI_MESSAGES.reviewed },
   );
   return { reportId, reviewStatus, ...result };
 }

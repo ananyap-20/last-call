@@ -18,13 +18,16 @@ function placeWords(text: string): Set<string> {
   return new Set(words);
 }
 
-function mentions(text: string, place: string | null): boolean {
-  const wanted = placeWords(place ?? '');
-  return wanted.size > 0 && wanted.isSubsetOf(placeWords(text));
+/** Sync compares every open report with every version, so each version is split only once. */
+const versionWords = new WeakMap<CaseVersionRow, Set<string>>();
+function wordsOf(version: CaseVersionRow): Set<string> {
+  const words = versionWords.get(version) ?? placeWords(version.place ?? '');
+  versionWords.set(version, words);
+  return words;
 }
 
-const samePlace = (a: string, b: string | null): boolean =>
-  b !== null && (mentions(a, b) || mentions(b, a));
+const mentions = (text: Set<string>, place: Set<string>): boolean =>
+  place.size > 0 && place.isSubsetOf(text);
 
 function matchesEarlierPlace(
   report: ReportRow,
@@ -34,11 +37,13 @@ function matchesEarlierPlace(
   const current = versions.at(-1);
   if (!current) return false;
   // Without a suggestion (manual mode), look for the earlier place in the message itself.
-  const text = [report.original_text, report.transcript].filter(Boolean).join(' ');
-  const matches = suggestedPlace
-    ? (place: string | null) => samePlace(suggestedPlace, place)
-    : (place: string | null) => mentions(text, place);
-  return !matches(current.place) && versions.slice(0, -1).some((v) => matches(v.place));
+  const text = suggestedPlace ?? [report.original_text, report.transcript].filter(Boolean).join(' ');
+  const words = placeWords(text);
+  const matches = (version: CaseVersionRow): boolean => {
+    const place = wordsOf(version);
+    return mentions(words, place) || (suggestedPlace !== null && mentions(place, words));
+  };
+  return !matches(current) && versions.slice(0, -1).some(matches);
 }
 
 const isOlder = (observed: string | null, current: string | null | undefined): boolean =>
@@ -54,7 +59,9 @@ export function reviewFlags(
 ): ReviewFlag[] {
   if (report.review_status !== 'pending') return [];
   const aboutEntrance = proposal?.kind === 'access_report';
-  const current = aboutEntrance ? relatedWarning?.observed_at : versions.at(-1)?.observed_at;
+  // Some versions have no time, so compare with the last one that has.
+  const lastSeen = versions.findLast((version) => version.observed_at !== null)?.observed_at;
+  const current = aboutEntrance ? relatedWarning?.observed_at : lastSeen;
   const suggestedPlace = proposal ? proposal.place : (form?.place ?? null);
   const checks: [ReviewFlag, boolean][] = [
     ['older_than_current', isOlder(report.observed_at, current)],

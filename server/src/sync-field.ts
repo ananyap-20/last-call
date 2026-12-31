@@ -146,7 +146,11 @@ export function residentSync(
   const teams = db.all<{ name: string }>(
     `SELECT DISTINCT t.name FROM assignments a
      JOIN teams t ON t.id = a.team_id AND t.room_id = a.room_id
-     WHERE a.case_id = :case AND a.room_id = :room AND a.status IN ('accepted','on_site','done')
+     WHERE a.case_id = :case AND a.room_id = :room 
+       AND (a.status IN ('accepted','on_site','done') OR (
+         -- Closing a case cancels its assignments. A team that had accepted still counts.
+         a.status = 'cancelled' AND EXISTS (
+           SELECT 1 FROM acks k WHERE k.assignment_id = a.id AND k.item_type = 'case')))
      ORDER BY t.name`,
     scope,
   );

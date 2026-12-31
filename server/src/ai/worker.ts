@@ -17,7 +17,10 @@ const MAX_ATTEMPTS = 3;
 const RETRY_FACTOR = 4;
 const POLL_MS = 500;
 
-class RoomLimitError extends Error {}
+const HOUR_MS = 60 * 60 * 1000;
+
+/** AI is not used for this report. The message tells the coordinator why. */
+class SkipError extends Error {}
 
 export const createExtractionLlm = (provider: NonNullable<Config['llm']>): Llm =>
   createLlm(provider, 'flood_report', EXTRACTION_JSON_SCHEMA);
@@ -30,6 +33,7 @@ export class AiWorker {
   readonly #stop = new AbortController();
   readonly #running = new Set<Promise<void>>();
   #timer: NodeJS.Timeout | undefined;
+  #hour = { start: 0, calls: 0 };
 
   constructor(db: Db, config: Config) {
     this.#db = db;
@@ -88,11 +92,13 @@ export class AiWorker {
     }
   }
 
+  /** Rooms that used less AI go first, so one busy room cannot hold up the others. */
   #claimNext(): ReportRow | undefined {
     const next = this.#db.get<{ id: string; room_id: string }>(
       `SELECT id, room_id FROM reports
        WHERE ai_status = 'pending' AND (ai_next_at IS NULL OR ai_next_at <= :now)
-       ORDER BY received_at LIMIT 1`,
+       ORDER BY (SELECT ai_calls FROM rooms WHERE rooms.id = reports.room_id), received_at
+       LIMIT 1`,
       { now: now() },
     );
     if (!next) return undefined;
@@ -120,17 +126,38 @@ export class AiWorker {
     this.#save(report, 'ai_status = :status, ai_error = :message', { status, message });
   }
 
+  /** Stops when the room was reset, a person already decided, or the room's calls are used up. */
+  #checkStillNeeded(report: ReportRow): void {
+    const row = this.#db.get<{ review_status: string; ai_calls: number }>(
+      `SELECT p.review_status, r.ai_calls FROM reports p JOIN rooms r ON r.id = p.room_id
+       WHERE p.id = :id AND p.room_id = :room`,
+      { id: report.id, room: report.room_id },
+    );
+    if (row?.review_status !== 'pending') throw new SkipError(AI_MESSAGES.reviewed);
+    if (row.ai_calls >= this.#config.aiCallsPerRoom) throw new SkipError(AI_MESSAGES.limit);
+  }
+
+  /** One limit for all rooms together. It starts again after a restart. */
+  #countHourly(): void {
+    const time = Date.now();
+    const { start, calls } = time - this.#hour.start < HOUR_MS ? this.#hour : { start: time, calls: 0 };
+    if (calls >= this.#config.aiCallsPerHour) throw new SkipError(AI_MESSAGES.busy);
+    this.#hour = { start, calls: calls + 1 };
+  }
+
   #callOptions(report: ReportRow): CallOptions {
     return {
       timeoutMs: this.#config.aiTimeoutMs,
       signal: this.#stop.signal,
       spend: () => {
+        this.#checkStillNeeded(report);
+        this.#countHourly();
         const allowed = this.#db.run(
           `UPDATE rooms SET ai_calls = ai_calls + 1, revision = revision + 1
            WHERE id = :room AND ai_calls < :limit`,
           { room: report.room_id, limit: this.#config.aiCallsPerRoom },
         );
-        if (allowed === 0) throw new RoomLimitError();
+        if (allowed === 0) throw new SkipError(AI_MESSAGES.limit);
       },
     };
   }
@@ -162,6 +189,7 @@ export class AiWorker {
 
   async #transcript(report: ReportRow): Promise<string | null> {
     if (!report.audio_path || report.transcript || !this.#speech) return report.transcript;
+    this.#checkStillNeeded(report); // before waiting for a turn, which would delay others
     const wav = await readFile(audioFile(this.#config, report.audio_path));
     const transcript = await this.#speech.transcribe(new Uint8Array(wav), this.#callOptions(report));
     // Saved at once, so a later retry does not pay for the same recording again.
@@ -196,8 +224,8 @@ export class AiWorker {
   }
 
   #handleFailure(report: ReportRow, error: unknown): void {
-    if (error instanceof RoomLimitError) {
-      this.#finish(report, 'skipped', AI_MESSAGES.limit);
+    if (error instanceof SkipError) {
+      this.#finish(report, 'skipped', error.message);
       return;
     }
     if (this.#stop.signal.aborted) return; // stop() puts it back in the queue

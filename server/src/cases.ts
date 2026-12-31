@@ -1,9 +1,13 @@
 // Case versions and case status. All functions expect to run inside db.roomTx.
 import type { CaseResponse, CaseStatus, Need } from '../../shared/types.ts';
 import { type Db, now } from './db.ts';
-import { conflict, notFound } from './errors.ts';
+import { AppError, badRequest, conflict, notFound } from './errors.ts';
 import type { AccessPointRow, CaseRow, CaseVersionRow } from './rows.ts';
+import { knownComplex } from './rules.ts';
 import type { UpdateCaseInput } from './schemas.ts';
+
+/** Far more than a real family needs. It keeps one-second polling fast. */
+const MAX_VERSIONS = 200;
 
 export function findCase(db: Db, roomId: string, id: string): CaseRow {
   const kase = db.get<CaseRow>('SELECT * FROM cases WHERE id = :id AND room_id = :room', {
@@ -41,7 +45,19 @@ export interface CaseChanges {
   accessPointId?: string | null;
 }
 
-/** An entrance decides the complex. Moving to another complex drops the old entrance. */
+function findKnownComplex(db: Db, roomId: string, name: string): string | null {
+  const points = db.all<Pick<AccessPointRow, 'complex'>>(
+    'SELECT complex FROM access_points WHERE room_id = :room ORDER BY rowid',
+    { room: roomId },
+  );
+  return knownComplex(name, points);
+}
+
+/**
+ * An entrance decides the complex. Moving to another known complex drops the old entrance.
+ * An unknown name ("Shanti") may just be the same building written another way, so it never
+ * drops a confirmed entrance: that would silently stop its warnings.
+ */
 function resolveLocation(
   db: Db,
   kase: CaseRow,
@@ -51,9 +67,14 @@ function resolveLocation(
     const point = findAccessPoint(db, kase.room_id, changes.accessPointId);
     return { complex: point.complex, accessPointId: point.id };
   }
-  const complex = changes.complex === undefined ? kase.complex : changes.complex;
-  const keepsEntrance = changes.accessPointId === undefined && complex === kase.complex;
-  return { complex, accessPointId: keepsEntrance ? kase.access_point_id : null };
+  const entrance = changes.accessPointId === undefined ? kase.access_point_id : null;
+  if (changes.complex === undefined) return { complex: kase.complex, accessPointId: entrance };
+  if (changes.complex === null) return { complex: null, accessPointId: null };
+  const known = findKnownComplex(db, kase.room_id, changes.complex);
+  if (entrance && (known === null || known === kase.complex)) {
+    return { complex: kase.complex, accessPointId: entrance };
+  }
+  return { complex: known ?? changes.complex, accessPointId: null };
 }
 
 interface VersionSource {
@@ -69,6 +90,9 @@ export function addCaseVersion(
   changes: CaseChanges,
   source: VersionSource,
 ): number {
+  if (kase.current_version >= MAX_VERSIONS) {
+    throw new AppError(429, 'too_many_versions', 'This family has too many updates for a demo.');
+  }
   const current = db.get<CaseVersionRow>(
     'SELECT * FROM case_versions WHERE case_id = :id AND room_id = :room AND version = :version',
     { id: kase.id, room: kase.room_id, version: kase.current_version },
@@ -151,6 +175,16 @@ function changesBrief(kase: CaseRow, input: UpdateCaseInput): boolean {
   );
 }
 
+/** A person typed this by hand, so tell them instead of quietly keeping the old building. */
+function checkComplexFitsEntrance(db: Db, kase: CaseRow, input: UpdateCaseInput): void {
+  if (!input.complex || input.accessPointId !== undefined || !kase.access_point_id) return;
+  if (findKnownComplex(db, kase.room_id, input.complex) !== null) return;
+  throw badRequest(
+    'entrance_mismatch',
+    'This building is not in the list. Choose an entrance, or remove the entrance as well.',
+  );
+}
+
 /** Coordinator edits. A changed need or place on a reviewed case becomes a new version. */
 export function updateCase(
   db: Db,
@@ -161,6 +195,8 @@ export function updateCase(
   const kase = findCase(db, roomId, id);
   if (kase.status === 'closed') throw conflict('case_closed', 'This family is already closed.');
   if (input.baseVersion !== undefined) checkBaseVersion(kase, input.baseVersion);
+
+  checkComplexFitsEntrance(db, kase, input);
 
   if (changesBrief(kase, input)) {
     if (kase.current_version > 0) {

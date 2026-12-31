@@ -51,12 +51,16 @@ const LIMIT_OPTIONS: Partial<Options> = {
 export const limitRooms = (config: Config): RequestHandler =>
   rateLimit({ ...LIMIT_OPTIONS, windowMs: HOUR_MS, limit: config.roomsPerHourPerIp });
 
-/** Counts writes per token. Reading (the one-second sync) is not limited. */
+/** Counts writes per person, not per token: a retry can give the same family a new token.
+ * Reading (the one-second sync) is not limited. */
 export const limitWrites = (config: Config): RequestHandler =>
   rateLimit({
     ...LIMIT_OPTIONS,
     windowMs: MINUTE_MS,
     limit: config.writesPerMinutePerToken,
     skip: (req) => req.method === 'GET',
-    keyGenerator: (_req, res) => authOf(res).tokenHash,
+    keyGenerator: (_req, res) => {
+      const { roomId, role, teamId, caseId } = authOf(res);
+      return [roomId, role, teamId ?? caseId].join(':');
+    },
   });

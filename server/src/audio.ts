@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rmSync, writeFileSync } from 'node:fs';
+import { rmSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import type { Config } from './config.ts';
@@ -55,10 +55,10 @@ export function checkWav(wav: Buffer): void {
     const start = offset + 8;
     if (name === 'fmt ') format = readFormat(wav, start, size);
     if (name === 'data') {
-      // Use what is really there: some recorders write a wrong size.
+      // Use what is really there, because the size written in the file can be wrong.
       const bytes = wav.length - start;
       if (!format || bytes === 0 || size === 0) throw invalid;
-      if (Math.min(bytes, size) / format.bytesPerSecond > MAX_AUDIO_SECONDS) {
+      if (bytes / format.bytesPerSecond > MAX_AUDIO_SECONDS) {
         throw new AppError(413, 'audio_too_long', 'The recording is longer than 25 seconds.');
       }
       return;
@@ -68,8 +68,17 @@ export function checkWav(wav: Buffer): void {
   throw invalid;
 }
 
+/** Stops before the disk is full, because a full disk would break every room. */
+export function checkDiskSpace(config: Config): void {
+  const { bavail, bsize } = statfsSync(config.dataDir);
+  if (bavail * bsize < config.minFreeDiskBytes) {
+    throw new AppError(503, 'server_full', 'The server is nearly full. Please send text instead.');
+  }
+}
+
 /** Saves under a random name. The uploaded name is never used. */
 export function saveAudio(config: Config, wav: Buffer): string {
+  checkDiskSpace(config);
   const name = `${randomUUID()}.wav`;
   writeFileSync(audioFile(config, name), wav, { flag: 'wx' });
   return name;

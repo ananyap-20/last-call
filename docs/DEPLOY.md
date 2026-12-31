@@ -65,11 +65,13 @@ Another host works too: use the `Dockerfile`, one copy only, a disk at `/var/dat
 | `TRUST_PROXY` | How many proxies are in front of the server. `1` on most hosts |
 | `ROOMS_PER_HOUR_PER_IP` | New rooms per visitor address per hour (60) |
 | `AI_CALLS_PER_ROOM` | AI calls allowed per room (40) |
+| `AI_CALLS_PER_HOUR` | AI calls allowed per hour for all rooms together (600). Lower it to limit your bill |
 
 `TRUST_PROXY=1` was not tested on a real host. If people see "Too many requests" when creating rooms, the host may have more than one proxy, so everyone shares one address. Raise `ROOMS_PER_HOUR_PER_IP` for a quick fix.
 
 ## Before the demo
 
+- When less than 200 MB of disk is free, new rooms and recordings are refused. Typed reports still work.
 - Rooms are deleted after 48 hours. Create the demo room on the same day.
 - Test on the venue Wi-Fi.
 - `/dev` is public. It has no secrets, but anyone can use it to create a demo room.

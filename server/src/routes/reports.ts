@@ -1,16 +1,23 @@
 import { type RequestHandler, Router } from 'express';
+import { MulterError } from 'multer';
 import type { OkResponse } from '../../../shared/types.ts';
 import type { AppDeps } from '../app.ts';
 import { audioDir, audioUpload, checkWav, deleteAudio, saveAudio } from '../audio.ts';
 import { authOf, requireAuth, requireRole } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db.ts';
-import { conflict, notFound } from '../errors.ts';
+import { badUpload, conflict, notFound } from '../errors.ts';
 import { findReport, initialAiState, replayReport, saveReport } from '../reports.ts';
 import { createReportSchema } from '../schemas.ts';
 
-const uploadIfMultipart: RequestHandler = (req, res, next) =>
-  req.is('multipart/form-data') ? audioUpload(req, res, next) : next();
+const uploadIfMultipart: RequestHandler = (req, res, next) => {
+  if (!req.is('multipart/form-data')) return next();
+  // The file stays in memory here, so anything that goes wrong is a problem with the upload.
+  audioUpload(req, res, (error: unknown) => {
+    if (!error) return next();
+    next(error instanceof MulterError ? error : badUpload());
+  });
+};
 
 function retryAi(db: Db, config: Config, roomId: string, id: string): void {
   const report = findReport(db, roomId, id);

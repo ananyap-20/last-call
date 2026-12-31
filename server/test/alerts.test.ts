@@ -181,13 +181,16 @@ test('a new entrance created during the test works the same way', async () => {
 
 test('a case with no entrance is marked for manual checking', async () => {
   const room = await openRoom(server);
+  await ok(server, room.coordinator, 'POST', '/access-points', { complex: 'Other Towers', name: 'Gate' });
   const near = await room.addFamily({ label: 'Near', complex: 'Shanti Residency' });
   const far = await room.addFamily({ label: 'Far', complex: 'Other Towers' });
   const unknown = await room.addFamily({ label: 'Unknown' });
+  const misspelt = await room.addFamily({ label: 'Misspelt', complex: 'Shanti Resi' });
   const check = async (id: string) => (await room.caseById(id)).entranceCheck;
   assert.equal(await check(near.caseId), null, 'no warning yet');
   const warning = await room.block(await room.entrance('East gate'));
   const manual = 'entrance_unknown_check_manually';
+  assert.equal(await check(misspelt.caseId), manual, 'a building we do not know may be this one');
   assert.deepEqual(
     [await check(near.caseId), await check(far.caseId), await check(unknown.caseId)],
     [manual, null, manual],
